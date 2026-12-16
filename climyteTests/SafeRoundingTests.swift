@@ -11,6 +11,8 @@ import XCTest
 /// way for the weather API to terminate the app.
 nonisolated final class SafeRoundingTests: XCTestCase {
 
+    private let limit = 1_000_000_000_000
+
     @MainActor func testOrdinaryValuesRoundNormally() {
         XCTAssertEqual((21.4).toInt(), 21)
         XCTAssertEqual((21.5).toInt(), 22)
@@ -24,14 +26,41 @@ nonisolated final class SafeRoundingTests: XCTestCase {
     }
 
     @MainActor func testInfinitySaturatesInsteadOfTrapping() {
-        XCTAssertEqual(Double.infinity.toInt(), .max)
-        XCTAssertEqual((-Double.infinity).toInt(), .min)
+        XCTAssertEqual(Double.infinity.toInt(), limit)
+        XCTAssertEqual((-Double.infinity).toInt(), -limit)
     }
 
-    @MainActor func testValuesBeyondIntRangeSaturate() {
-        XCTAssertEqual(1e300.toInt(), .max)
-        XCTAssertEqual((-1e300).toInt(), .min)
-        XCTAssertEqual(Double.greatestFiniteMagnitude.toInt(), .max)
+    @MainActor func testAbsurdValuesSaturate() {
+        XCTAssertEqual(1e300.toInt(), limit)
+        XCTAssertEqual((-1e300).toInt(), -limit)
+        XCTAssertEqual(Double.greatestFiniteMagnitude.toInt(), limit)
+    }
+
+    /// Saturating at Int.max and Int.min only moved the crash: the display
+    /// code negates, subtracts and multiplies what this returns, and each of
+    /// those traps at the edge of Int.
+    @MainActor func testWhatItReturnsSurvivesTheArithmeticCallersDoOnIt() {
+        let high = 1e300.toInt()
+        let low = (-1e300).toInt()
+
+        XCTAssertEqual(-low, high)
+        XCTAssertGreaterThan(high - low, 0)
+        XCTAssertGreaterThan(abs(low) * 60, 0)
+    }
+
+    @MainActor func testAnAbsurdDaylightChangeReadsRatherThanCrashing() {
+        XCTAssertNotNil(WeatherDetails.daylightChange(-1e300))
+        XCTAssertNotNil(WeatherDetails.daylightChangeSpoken(1e20))
+    }
+
+    @MainActor func testAnAbsurdFeelsLikeReadsRatherThanCrashing() {
+        let colder = CurrentConditionsView.summary(
+            condition: "Clear", actual: (0.0).toInt(), apparent: (-1e300).toInt())
+        let opposite = CurrentConditionsView.summary(
+            condition: "Clear", actual: (-1e300).toInt(), apparent: (1e300).toInt())
+
+        XCTAssertTrue(colder.hasPrefix("Clear"))
+        XCTAssertTrue(opposite.hasPrefix("Clear"))
     }
 
     @MainActor func testNaNBecomesZeroRatherThanCrashing() {
@@ -62,7 +91,7 @@ nonisolated final class SafeRoundingTests: XCTestCase {
         XCTAssertFalse(units.temperature(weather.temperature).isEmpty)
         XCTAssertFalse(units.windSpeed(weather.windSpeed).isEmpty)
         XCTAssertFalse(units.visibility(weather.visibility).isEmpty)
-        XCTAssertEqual(weather.humidity, .max)
+        XCTAssertEqual(weather.humidity, limit)
     }
 }
 

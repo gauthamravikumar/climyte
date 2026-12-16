@@ -372,11 +372,18 @@ struct CityWeather: Identifiable {
             now: Date()
         )
 
-        let daylightToday: Double? = todayIndex.flatMap { response.daily.daylight_duration.value(at: $0) }
+        // A day holds at most 86,400 seconds of daylight; anything outside
+        // that is a broken response, and the row says nothing rather than
+        // report a change of a trillion minutes.
+        let possibleDaylight = 0.0...86_400.0
+        let daylight = { (index: Int) -> Double? in
+            response.daily.daylight_duration.value(at: index).flatMap { possibleDaylight.contains($0) ? $0 : nil }
+        }
+        let daylightToday: Double? = todayIndex.flatMap(daylight)
         self.daylightSeconds = daylightToday
         if let daylightToday, let todayIndex,
            todayIndex > 0,
-           let yesterday: Double = response.daily.daylight_duration.value(at: todayIndex - 1) {
+           let yesterday = daylight(todayIndex - 1) {
             self.daylightChangeSeconds = daylightToday - yesterday
         } else {
             self.daylightChangeSeconds = nil
