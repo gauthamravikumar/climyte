@@ -362,4 +362,22 @@ nonisolated final class WidgetCityTests: XCTestCase {
     @MainActor func testNothingSavedShowsNothing() {
         XCTAssertEqual(WidgetCity.resolve(name: nil, saved: []), .none)
     }
+
+    // A new install shows the stand-in before anything is saved. The widget
+    // used to see an empty list then: an empty widget, an empty gallery
+    // preview, and a picker reading "City" with nothing to choose.
+
+    @MainActor func testNothingSavedOffersTheStandInTheAppIsShowing() {
+        XCTAssertEqual(SavedCities.orStandIn([]), [SavedCities.standIn])
+    }
+
+    @MainActor func testASavedListIsOfferedAsItIs() {
+        let saved = [city("Madurai", 9.9), city("Seattle", 47.6)]
+        XCTAssertEqual(SavedCities.orStandIn(saved), saved)
+    }
+
+    @MainActor func testAWidgetPlacedBeforeAnythingIsSavedShowsTheStandIn() {
+        XCTAssertEqual(WidgetCity.resolve(name: nil, saved: SavedCities.orStandIn([])),
+                       .city(SavedCities.standIn))
+    }
 }
