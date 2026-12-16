@@ -371,17 +371,6 @@
         }
       }
     },
-    "Failed to parse the weather data response." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failed to parse the weather data response."
-          }
-        }
-      }
-    },
     "Foggy" : {
       "comment" : "Weather condition",
       "extractionState" : "manual",
@@ -437,7 +426,7 @@
         }
       }
     },
-    "in the next 2 hours" : {
+    "in the next hour" : {
 
     },
     "Low" : {
@@ -636,16 +625,8 @@
         }
       }
     },
-    "The API URL was invalid." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The API URL was invalid."
-          }
-        }
-      }
+    "The city's location is not valid." : {
+
     },
     "The current reading for a saved city." : {
       "extractionState" : "manual",
@@ -691,16 +672,8 @@
         }
       }
     },
-    "The weather service returned an error (HTTP %@)." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The weather service returned an error (HTTP %@)."
-          }
-        }
-      }
+    "The weather service is unavailable." : {
+
     },
     "Today" : {
       "comment" : "Row label for today in the weekly forecast",

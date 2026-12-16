@@ -44,8 +44,8 @@ nonisolated final class WidgetSupportTests: XCTestCase {
     }
 
     @MainActor func testFallsBackToTheDaylightFlagWithoutSunTimes() {
-        let night = weatherWithSunTimes(includeSunTimes: false, isDay: 0)
-        let day = weatherWithSunTimes(includeSunTimes: false, isDay: 1)
+        let night = weatherWithSunTimes(includeSunTimes: false, isDay: false)
+        let day = weatherWithSunTimes(includeSunTimes: false, isDay: true)
 
         XCTAssertTrue(night.isNight(at: instant("2026-06-01T12:00")))
         XCTAssertFalse(day.isNight(at: instant("2026-06-01T23:00")))
@@ -183,34 +183,18 @@ nonisolated final class WidgetSupportTests: XCTestCase {
     }
 
     /// Two consecutive days with the sun up from 06:00 to 20:00, in UTC.
-    @MainActor private func weatherWithSunTimes(includeSunTimes: Bool = true, isDay: Int = 1) -> CityWeather {
-        let sunrises = includeSunTimes ? ["2026-06-01T06:00", "2026-06-02T06:00"] : [nil, nil]
-        let sunsets = includeSunTimes ? ["2026-06-01T20:00", "2026-06-02T20:00"] : [nil, nil]
-
-        let response = WeatherResponse(
-            latitude: 0,
-            longitude: 0,
-            utc_offset_seconds: 0,
-            current: CurrentWeatherResponse(
-                temperature_2m: 18, apparent_temperature: 18, is_day: isDay,
-                weather_code: 0, relative_humidity_2m: 60, dew_point_2m: 10,
-                wind_speed_10m: 10, wind_gusts_10m: 12, visibility: 20_000
-            ),
-            hourly: HourlyWeatherResponse(time: [], temperature_2m: []),
-            daily: DailyWeatherResponse(
-                time: ["2026-06-01", "2026-06-02"],
-                temperature_2m_max: [24, 24],
-                temperature_2m_min: [12, 12],
-                sunrise: sunrises,
-                sunset: sunsets,
-                uv_index_max: [4, 4],
-                daylight_duration: [50_400, 50_400]
-            )
-        )
+    @MainActor private func weatherWithSunTimes(includeSunTimes: Bool = true, isDay: Bool = true) -> CityWeather {
+        var snapshot = TestSnapshot.make(isDay: isDay)
+        snapshot.days = ["2026-06-01", "2026-06-02"].map { day in
+            WeatherSnapshot.Day(date: instant("\(day)T00:00"), high: 24, low: 12,
+                                sunrise: includeSunTimes ? instant("\(day)T06:00") : nil,
+                                sunset: includeSunTimes ? instant("\(day)T20:00") : nil,
+                                uvIndex: 4)
+        }
 
         let city = City(id: UUID(), name: "Testville", country: "Nowhere",
                         countryCode: "AU", latitude: 0, longitude: 0)
-        return CityWeather(city: city, response: response)
+        return CityWeather(city: city, snapshot: snapshot)
     }
 }
 

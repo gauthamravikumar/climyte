@@ -36,7 +36,7 @@ looking at — not the system appearance.
   US city shows Fahrenheit, miles per hour and miles; a UK city Celsius with
   miles per hour and miles; everywhere else metric. There is no global setting
   and no toggle.
-- **Stays current while open.** Every quarter hour the page is rebuilt for the
+- **Stays current while open.** Every five minutes the page is rebuilt for the
   present moment and any reading over 15 minutes old is fetched again, so the
   hours, the rain timing and "Today" never describe a moment that has passed.
 - **Hourly and 7-day forecasts**, a sun arc, and a details section that shows
@@ -49,8 +49,9 @@ looking at — not the system appearance.
 - **Rain, looking ahead.** The Rain row describes the next 24 hours, never rain
   that has already fallen — `92% · 3.7 mm from 7 am tomorrow`. A low chance
   still gets a mention when a millimetre or more is expected. When rain is due
-  in the next two hours, a strip of quarter-hour bars sits beneath the row with
-  when it starts and how much.
+  in the next hour, a strip of twelve five-minute bars sits beneath the row with
+  when it starts and how much. Apple publishes that minute-by-minute forecast
+  only in some regions; elsewhere the strip is simply absent.
 - **Widgets.** A small Home Screen widget, its last line on a glass chip; a medium one, *Daylight*, the
   city's day from midnight to midnight as a glass tube under the reading, with
   a glass bead at now; and circular,
@@ -67,10 +68,10 @@ looking at — not the system appearance.
 
 ## Weather data
 
-Forecasts come from [Open-Meteo](https://open-meteo.com), which needs no API
-key. Its data is licensed CC BY 4.0 and credited in the app; the free tier is
-for non-commercial use. Coordinates are sent to fetch a forecast and nothing
-else — see [`climyte/PrivacyInfo.xcprivacy`](climyte/PrivacyInfo.xcprivacy) and
+Forecasts come from Apple's [WeatherKit](https://developer.apple.com/weatherkit/),
+credited at the foot of each city page with the Apple Weather mark and a link
+to its other data sources. City search uses MapKit. Coordinates are sent to
+fetch a forecast and nothing else — see [`climyte/PrivacyInfo.xcprivacy`](climyte/PrivacyInfo.xcprivacy) and
 [`climyteWidget/PrivacyInfo.xcprivacy`](climyteWidget/PrivacyInfo.xcprivacy).
 
 ## Requirements
@@ -121,9 +122,9 @@ climyte/
   LocationManager.swift    Current location, resolved without blocking launch
   Views/                   One file per section of the screen
 Shared/                    Compiled into both the app and the widget
-  WeatherModel.swift       Domain models and Open-Meteo decoding
-  WeatherService.swift     Networking and error mapping
-  RainOutlook.swift        The next two hours and the next 24 hours of rain
+  WeatherModel.swift       Domain models and the stored weather snapshot
+  WeatherService.swift     WeatherKit and MapKit calls, and error mapping
+  RainOutlook.swift        The next hour and the next 24 hours of rain
   WeatherDetail.swift      Which detail rows to show, and what they say
   SolarPosition.swift      The sun arc, and day or night once a forecast runs out
   LightClock.swift         The day from midnight to midnight, for the Daylight widget

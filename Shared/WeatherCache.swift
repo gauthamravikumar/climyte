@@ -10,7 +10,7 @@ import os
 /// show before the network answers — or when it never does.
 nonisolated struct CachedWeather: Codable {
     let city: City
-    let response: WeatherResponse
+    let snapshot: WeatherSnapshot
     let fetchedAt: Date
 }
 
@@ -57,10 +57,10 @@ nonisolated struct WeatherCache {
 
     // MARK: - Writing
 
-    func save(city: City, response: WeatherResponse, at date: Date = Date()) {
+    func save(city: City, snapshot: WeatherSnapshot, at date: Date = Date()) {
         mutate { all in
             all.removeAll { $0.city.key == city.key }
-            all.append(CachedWeather(city: city, response: response, fetchedAt: date))
+            all.append(CachedWeather(city: city, snapshot: snapshot, fetchedAt: date))
         }
     }
 

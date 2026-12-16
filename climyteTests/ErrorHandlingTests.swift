@@ -58,7 +58,7 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
     @MainActor func testEverySearchFailureSaysSomethingUseful() {
         let cases: [(WeatherService.WeatherError, String)] = [
             (.offline, "internet"),
-            (.serverError(statusCode: 500), "unavailable"),
+            (.unavailable, "unavailable"),
             (.timedOut, "timed out"),
             (.unreachable, "reach"),
             (.insecureConnection, "Secure connection"),
@@ -92,15 +92,30 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
         let service = StubWeatherService()
         let viewModel = makeViewModel(service: service)
 
-        service.searchResults = [result(name: "London")]
+        service.searchResults = [suggestion("London")]
         viewModel.searchQuery = "Lon"
         // No settle: replace the query while the first search is still
         // inside its debounce.
-        service.searchResults = [result(name: "Tokyo")]
+        service.searchResults = [suggestion("Tokyo")]
         viewModel.searchQuery = "Tok"
         await settle()
 
         XCTAssertEqual(viewModel.searchResults.map { $0.name }, ["Tokyo"])
+    }
+
+    /// A tapped row is looked up before it is saved. When that fails the
+    /// reader is told why, and nothing half-made is added.
+    @MainActor func testAFailedLookUpSaysWhyAndAddsNothing() async {
+        let service = StubWeatherService()
+        service.lookUpError = WeatherService.WeatherError.offline
+        let viewModel = makeViewModel(service: service)
+        let before = viewModel.entries.count
+
+        let place = await viewModel.lookUp(suggestion("London"))
+
+        XCTAssertNil(place)
+        XCTAssertEqual(viewModel.entries.count, before)
+        XCTAssertEqual(viewModel.searchState, .failed("No internet connection."))
     }
 
     /// A query of only spaces is not a search. The view and the search have
@@ -108,7 +123,7 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
     /// takes its place.
     @MainActor func testAWhitespaceOnlyQueryIsNotASearch() async {
         let service = StubWeatherService()
-        service.searchResults = [result(name: "London")]
+        service.searchResults = [suggestion("London")]
         let viewModel = makeViewModel(service: service)
 
         viewModel.searchQuery = "   "
@@ -120,7 +135,7 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
 
     @MainActor func testARealQuerySurroundedBySpacesStillSearches() async {
         let service = StubWeatherService()
-        service.searchResults = [result(name: "London")]
+        service.searchResults = [suggestion("London")]
         let viewModel = makeViewModel(service: service)
 
         viewModel.searchQuery = "  London  "
@@ -130,28 +145,35 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
         XCTAssertEqual(viewModel.searchResults.map { $0.name }, ["London"])
     }
 
-    // MARK: - Hostile query text
+    // MARK: - What a failure is called
 
-    /// Every one of these has to survive percent-encoding into a real URL.
-    @MainActor func testAwkwardQueriesProduceAWellFormedRequest() async throws {
-        let queries = ["São Paulo", "Zürich", "Washington D.C.", "北京",
-                       "a b  c", "Ōtaki", "!!!", "🌦️", String(repeating: "a", count: 500)]
+    /// WeatherKit and MapKit hand a network failure back as a URLError, or as
+    /// the underlying error of one of their own. Each has to reach the reader
+    /// as what it is, not as "the service is unavailable".
+    @MainActor func testNetworkFailuresAreRecognisedHoweverTheyArrive() {
+        let offline = URLError(.notConnectedToInternet)
+        let wrapped = NSError(domain: "WeatherDaemon", code: 2,
+                              userInfo: [NSUnderlyingErrorKey: offline])
+        let wrappedAsNSError = NSError(domain: "MKErrorDomain", code: 1, userInfo: [
+            NSUnderlyingErrorKey: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+        ])
 
-        for query in queries {
-            let recorded = try await capturedSearchURL(for: query)
-            let url = try XCTUnwrap(recorded, "No request made for \(query)")
-
-            XCTAssertEqual(url.host(), "geocoding-api.open-meteo.com", query)
-            XCTAssertFalse(url.absoluteString.contains(" "), "Unencoded space for \(query)")
-            // A round trip through URLComponents recovers the original text.
-            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-            let name = items?.first { $0.name == "name" }?.value
-            XCTAssertEqual(name, query, "Query text was mangled")
+        guard case .offline = WeatherService.weatherError(for: offline) else {
+            return XCTFail("A bare URLError")
+        }
+        guard case .offline = WeatherService.weatherError(for: wrapped) else {
+            return XCTFail("A URLError under the service's own error")
+        }
+        guard case .timedOut = WeatherService.weatherError(for: wrappedAsNSError) else {
+            return XCTFail("An NSURLErrorDomain error under the service's own error")
+        }
+        guard case .unavailable = WeatherService.weatherError(for: NSError(domain: "WeatherDaemon", code: 2)) else {
+            return XCTFail("A service error with no network fault in it")
         }
     }
 
-    /// A city whose coordinates are nonsense must not build a URL that
-    /// silently asks for weather somewhere arbitrary.
+    /// A city whose coordinates are nonsense must not ask for weather
+    /// somewhere arbitrary.
     @MainActor func testAbsurdCoordinatesAreRejectedRatherThanRequested() async {
         let broken: [(String, Double, Double)] = [
             ("not a number", .nan, 0),
@@ -167,8 +189,8 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
                 _ = try await WeatherService.shared.fetchWeather(for: city)
                 XCTFail("Expected a throw for \(label)")
             } catch let error as WeatherService.WeatherError {
-                guard case .invalidURL = error else {
-                    return XCTFail("\(label): expected .invalidURL, got \(error)")
+                guard case .invalidLocation = error else {
+                    return XCTFail("\(label): expected .invalidLocation, got \(error)")
                 }
             } catch {
                 XCTFail("\(label): expected WeatherError, got \(error)")
@@ -179,7 +201,7 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
     // MARK: - Corrupt storage
 
     @MainActor func testATruncatedCacheFileReadsAsEmptyRatherThanCrashing() throws {
-        cache.save(city: sydney, response: TestResponse.make())
+        cache.save(city: sydney, snapshot: TestSnapshot.make())
         let file = cacheDirectory.appendingPathComponent("cached-weather.json")
 
         let data = try Data(contentsOf: file)
@@ -202,9 +224,9 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
         let file = cacheDirectory.appendingPathComponent("cached-weather.json")
         try Data("not json at all".utf8).write(to: file)
 
-        cache.save(city: sydney, response: TestResponse.make(temperature: 19))
+        cache.save(city: sydney, snapshot: TestSnapshot.make(temperature: 19))
 
-        XCTAssertEqual(cache.load(for: sydney)?.response.current.temperature_2m, 19)
+        XCTAssertEqual(cache.load(for: sydney)?.snapshot.current.temperature, 19)
     }
 
     // MARK: - Requests racing each other
@@ -232,7 +254,8 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
 
         let first = viewModel.entries[0].id
         async let refresh: Void = viewModel.refresh(cityKey: first)
-        viewModel.selectCity(result(name: "Tokyo", latitude: 35.68, longitude: 139.65))
+        viewModel.selectCity(PlaceResult(name: "Tokyo", country: "Japan", countryCode: "JP",
+                                         latitude: 35.68, longitude: 139.65))
         await refresh
 
         XCTAssertEqual(viewModel.entries.count, 2)
@@ -257,46 +280,13 @@ nonisolated final class ErrorHandlingTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 500_000_000)
     }
 
-    @MainActor private func result(name: String, latitude: Double = 1, longitude: Double = 2) -> GeocodingResult {
-        GeocodingResult(id: Int.random(in: 1...10_000), name: name,
-                        latitude: latitude, longitude: longitude,
-                        country: "Testland", country_code: "AU", admin1: nil)
+    @MainActor private func suggestion(_ name: String) -> PlaceSuggestion {
+        PlaceSuggestion(title: name, subtitle: "Testland")
     }
 
     @MainActor private func makeWeather(temperature: Double) -> CityWeather {
-        CityWeather(city: sydney, response: TestResponse.make(temperature: temperature))
+        CityWeather(city: sydney, snapshot: TestSnapshot.make(temperature: temperature))
     }
-
-    /// Runs a real `WeatherService` search through a stub protocol and hands
-    /// back the URL it actually asked for.
-    @MainActor private func capturedSearchURL(for query: String) async throws -> URL? {
-        URLCapture.captured = nil
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [URLCapture.self]
-        let service = WeatherService(session: URLSession(configuration: config))
-
-        _ = try? await service.searchCities(query: query)
-        return URLCapture.captured
-    }
-}
-
-/// Captures the request and answers with an empty result set.
-private nonisolated final class URLCapture: URLProtocol, @unchecked Sendable {
-    nonisolated(unsafe) static var captured: URL?
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        Self.captured = request.url
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200,
-                                       httpVersion: nil, headerFields: nil)!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"results":[]}"#.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
 }
 
 private final class SilentReloader: WidgetReloading {
@@ -307,8 +297,9 @@ private final class SilentReloader: WidgetReloading {
 @MainActor
 private final class StubWeatherService: WeatherFetching {
     var result: Result<CityWeather, Error>?
-    var searchResults: [GeocodingResult] = []
+    var searchResults: [PlaceSuggestion] = []
     var searchError: Error?
+    var lookUpError: Error?
     var delayNanoseconds: UInt64 = 0
 
     func fetchWeather(for city: City) async throws -> CityWeather {
@@ -322,16 +313,22 @@ private final class StubWeatherService: WeatherFetching {
         }
     }
 
-    func searchCities(query: String) async throws -> [GeocodingResult] {
+    func searchCities(query: String) async throws -> [PlaceSuggestion] {
         if let searchError { throw searchError }
         return searchResults
+    }
+
+    func place(for suggestion: PlaceSuggestion) async throws -> PlaceResult {
+        if let lookUpError { throw lookUpError }
+        return PlaceResult(name: suggestion.name, country: suggestion.detail, countryCode: nil,
+                           latitude: 1, longitude: 2)
     }
 }
 
 private extension WeatherViewModel {
     /// The results of the last successful search, or none. Only these tests
     /// want the search state reduced to a list, so it lives here, not in the app.
-    var searchResults: [GeocodingResult] {
+    var searchResults: [PlaceSuggestion] {
         if case .results(let results) = searchState { return results }
         return []
     }

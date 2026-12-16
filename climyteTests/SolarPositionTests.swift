@@ -69,7 +69,7 @@ nonisolated final class SunUpTests: XCTestCase {
         XCTAssertFalse(SolarPosition.isSunUp(at: iso("2026-09-13T14:00"), latitude: -33.87, longitude: 151.21))
     }
 
-    /// London's sunset on 13 September, by Open-Meteo, was 18:19 UTC.
+    /// London's sunset on 13 September was 18:19 UTC.
     @MainActor func testItSetsWithinMinutesOfTheForecastsOwnSunset() {
         XCTAssertTrue(SolarPosition.isSunUp(at: iso("2026-09-13T18:12"), latitude: 51.51, longitude: -0.13))
         XCTAssertFalse(SolarPosition.isSunUp(at: iso("2026-09-13T18:26"), latitude: 51.51, longitude: -0.13))

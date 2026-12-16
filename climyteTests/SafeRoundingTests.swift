@@ -68,14 +68,14 @@ nonisolated final class SafeRoundingTests: XCTestCase {
         XCTAssertEqual(Double.signalingNaN.toInt(), 0)
     }
 
-    /// The end-to-end version: a response carrying absurd numbers must render
+    /// The end-to-end version: a reading carrying absurd numbers must render
     /// something, however meaningless, rather than terminate the process.
-    @MainActor func testAnAbsurdResponseRendersRatherThanCrashing() {
+    @MainActor func testAnAbsurdReadingRendersRatherThanCrashing() {
         let city = City(id: UUID(), name: "Nowhere", country: "Nowhere",
                         countryCode: "AU", latitude: 0, longitude: 0)
-        let response = TestResponse.make(
+        let snapshot = TestSnapshot.make(
             temperature: .infinity,
-            apparent: .infinity,
+            feelsLike: .infinity,
             humidity: .infinity,
             windSpeed: 1e308,
             windGusts: 1e308,
@@ -84,7 +84,7 @@ nonisolated final class SafeRoundingTests: XCTestCase {
             minTemp: -.infinity
         )
 
-        let weather = CityWeather(city: city, response: response)
+        let weather = CityWeather(city: city, snapshot: snapshot)
         let units = UnitSystem.metric
 
         // Each of these traps on the unguarded conversion.

@@ -147,7 +147,7 @@ struct SmallWidgetView: View {
             return "\(chance) · \(entry.units.precipitation(amount))"
         case .amountAhead:
             return String(localized: "Rain \(entry.units.precipitation(weather.precipitationAmount ?? 0))")
-        case .nextTwoHours, nil:
+        case .nextHour, nil:
             return nil
         }
     }

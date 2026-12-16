@@ -32,7 +32,7 @@ extension CLLocationManager: LocationProviding {
     }
 }
 
-/// The only four fields the app takes from a reverse geocode.
+/// The only fields the app takes from a reverse geocode.
 ///
 /// Narrower than `CLPlacemark` on purpose: a placemark cannot meaningfully be
 /// constructed in a test, and nothing here needs one.
@@ -41,6 +41,10 @@ nonisolated struct GeocodedPlace {
     let name: String?
     let country: String?
     let isoCountryCode: String?
+
+    /// The zone the place keeps its clocks in. WeatherKit does not say, and
+    /// every time on the city's page is told in it.
+    var timeZoneIdentifier: String? = nil
 }
 
 protocol Geocoding {
@@ -51,7 +55,8 @@ extension CLGeocoder: Geocoding {
     func firstPlacemark(for location: CLLocation) async throws -> GeocodedPlace? {
         try await reverseGeocodeLocation(location).first.map {
             GeocodedPlace(locality: $0.locality, name: $0.name,
-                          country: $0.country, isoCountryCode: $0.isoCountryCode)
+                          country: $0.country, isoCountryCode: $0.isoCountryCode,
+                          timeZoneIdentifier: $0.timeZone?.identifier)
         }
     }
 }
@@ -123,11 +128,12 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     }
 
     /// Reverse geocode a location to get the city and country name.
-    func reverseGeocode(_ location: CLLocation) async -> (city: String, country: String, countryCode: String?)? {
+    func reverseGeocode(_ location: CLLocation) async -> (city: String, country: String, countryCode: String?, timeZoneIdentifier: String?)? {
         do {
             guard let place = try await geocoder.firstPlacemark(for: location) else { return nil }
             let city = place.locality ?? place.name ?? "Unknown"
-            return (city: city, country: place.country ?? "", countryCode: place.isoCountryCode)
+            return (city: city, country: place.country ?? "", countryCode: place.isoCountryCode,
+                    timeZoneIdentifier: place.timeZoneIdentifier)
         } catch {
             Log.location.error("Reverse geocoding failed: \(error.localizedDescription)")
             return nil

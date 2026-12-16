@@ -96,15 +96,15 @@ enum WeatherDetails {
                 caption: rainStartCaption(start: weather.precipitationStart,
                                           now: Date(), timeZone: weather.timeZone)
             ))
-        case .nextTwoHours:
-            // Rain in the next two hours earns the row even when nothing further
+        case .nextHour:
+            // Rain in the next hour earns the row even when nothing further
             // out does. A reader about to walk outside should hear about it.
             if let outlook = weather.rainOutlook {
                 details.append(WeatherDetail(
                     kind: .rain,
                     label: "Rain",
                     value: units.precipitation(outlook.total),
-                    caption: String(localized: "in the next 2 hours")
+                    caption: String(localized: "in the next hour")
                 ))
             }
         case nil:
@@ -173,8 +173,8 @@ enum WeatherDetails {
         case chance
         /// The amount due in the next day, when the chance misses it.
         case amountAhead
-        /// The next two hours' amount, when nothing further out earns the row.
-        case nextTwoHours
+        /// The next hour's amount, when nothing further out earns the row.
+        case nextHour
     }
 
     /// The one rule for whether rain is worth mentioning, shared by the Rain
@@ -187,7 +187,7 @@ enum WeatherDetails {
             return .amountAhead
         }
         if let outlook = weather.rainOutlook, !outlook.isDry {
-            return .nextTwoHours
+            return .nextHour
         }
         return nil
     }
@@ -213,7 +213,7 @@ enum WeatherDetails {
     ///
     /// When rather than how long, because a day ahead the question is whether
     /// to take an umbrella this morning, and the bars beneath the row already
-    /// give the shape of anything inside the next two hours. Rain in the hour
+    /// give the shape of anything inside the next hour. Rain in the hour
     /// already under way gets the amount alone: the strip under the row says
     /// whether it is falling now.
     nonisolated static func rainCaption(amount: String, start: Date?,
@@ -230,15 +230,12 @@ enum WeatherDetails {
                                                 timeZone: TimeZone) -> (clock: String, isToday: Bool)? {
         guard let start, start > now else { return nil }
 
-        // Hour style, as the 24-hour strip above uses. Rain starts on the hour
-        // in this data, so "7:00 am" would spell out minutes that are always
-        // zero.
-        let clock = start
-            .formatted(Date.FormatStyle(timeZone: timeZone).hour(.defaultDigits(amPM: .abbreviated)))
-            .lowercased()
+        // Named as the 24-hour strip above names it: "7 am", or "7:30 am"
+        // where the city's hours start at half past.
+        let clock = start.hourLabel(in: timeZone)
 
         // Gregorian for the same reason the parsing is: "tomorrow" is a
-        // question about the API's dates, not the reader's calendar.
+        // question about the city's dates, not the reader's calendar.
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return (clock, calendar.isDate(start, inSameDayAs: now))

@@ -173,7 +173,7 @@ struct WeatherTimelineProvider: AppIntentTimelineProvider {
             // would restore it and then keep it refreshed forever, with
             // nothing left to ever prune it again.
             if saved.contains(where: { $0.key == city.key }) {
-                WeatherCache().save(city: city, response: weather.response)
+                WeatherCache().save(city: city, snapshot: weather.snapshot)
             }
 
             return WeatherEntry(date: .now, city: city, weather: weather, fetchedAt: .now)
@@ -205,7 +205,7 @@ struct WeatherTimelineProvider: AppIntentTimelineProvider {
         return WeatherEntry(
             date: .now,
             city: cached.city,
-            weather: CityWeather(city: cached.city, response: cached.response),
+            weather: CityWeather(city: cached.city, snapshot: cached.snapshot),
             fetchedAt: cached.fetchedAt
         )
     }

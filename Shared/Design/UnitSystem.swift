@@ -13,8 +13,8 @@ import SwiftUI
 /// visibility in miles. A single enum could not express that, so the UK was
 /// filed under metric and shown wind speeds no forecast there would use.
 ///
-/// The API is always asked for metric and conversion happens at display time,
-/// so this works on cached data with no network.
+/// Readings are kept in metric and converted at display time, so this works
+/// on cached data with no network.
 nonisolated struct UnitSystem: Equatable {
 
     enum Temperature: Equatable { case celsius, fahrenheit }

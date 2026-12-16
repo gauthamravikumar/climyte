@@ -87,7 +87,7 @@ struct AccessoryRectangularView: View {
         case .amountAhead:
             let amount = weather.city.unitSystem.precipitation(weather.precipitationAmount ?? 0)
             return String(localized: "Rain \(amount)")
-        case .nextTwoHours, nil:
+        case .nextHour, nil:
             return weather.conditionDescription(at: entry.date)
         }
     }

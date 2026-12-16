@@ -34,7 +34,7 @@ struct WeatherDetailsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     row(detail)
 
-                    // The next two hours belong to the Rain row rather than to
+                    // The next hour belongs to the Rain row rather than to
                     // a section of their own: the row already says "Rain", and
                     // two headings for one subject read as two subjects.
                     // Only when rain is actually on its way. "None" under a row
@@ -47,7 +47,7 @@ struct WeatherDetailsView: View {
                             outlook: outlook,
                             timeZone: weather.timeZone,
                             theme: theme,
-                            amountIsAlreadyShown: WeatherDetails.rainRowLead(weather) == .nextTwoHours
+                            amountIsAlreadyShown: WeatherDetails.rainRowLead(weather) == .nextHour
                         )
                         .padding(.bottom, 13)
                     }

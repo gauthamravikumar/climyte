@@ -19,10 +19,6 @@ nonisolated final class WeatherDetailsTests: XCTestCase {
         XCTAssertFalse(kinds(rainChance: 0).contains(.rain))
     }
 
-    @MainActor func testRainIsHiddenWhenTheApiHasNoProbability() {
-        XCTAssertFalse(kinds(rainChance: nil).contains(.rain))
-    }
-
     @MainActor func testRainLeadsTheSection() {
         XCTAssertEqual(kinds(rainChance: 80).first, .rain)
     }
@@ -47,37 +43,39 @@ nonisolated final class WeatherDetailsTests: XCTestCase {
         XCTAssertNil(detail?.caption)
     }
 
-    // MARK: - Rain in the next two hours
+    // MARK: - Rain in the next hour
 
     /// The day's threshold is meant for the rest of the day. A reader about to
     /// step outside is not helped by it.
     @MainActor func testImminentRainEarnsTheRowOnAnUnlikelyDay() {
-        let detail = details(rainChance: 5, minutely: [0, 0.4, 0.8, 0.2])
+        let detail = details(rainChance: 5, rainSteps: [0, 0.4, 0.8, 0.2])
             .first { $0.kind == .rain }
 
         XCTAssertNotNil(detail, "rain within the hour should show even at 5% for the day")
-        XCTAssertEqual(detail?.caption, "in the next 2 hours")
+        XCTAssertEqual(detail?.caption, "in the next hour")
     }
 
     /// A dry outlook on a day never likely to rain has nothing to say, so the
     /// row goes the way Wind and UV do when they have nothing to say.
     @MainActor func testADryOutlookOnAnUnlikelyDayLeavesNoRow() {
-        XCTAssertFalse(kinds(rainChance: 5, minutely: [0, 0, 0]).contains(.rain))
+        XCTAssertFalse(kinds(rainChance: 5, rainSteps: [0, 0, 0]).contains(.rain))
     }
 
-    /// The chance ahead keeps the row when it earns it; the next two hours are
+    /// The chance ahead keeps the row when it earns it; the next hour is
     /// elaboration beneath, not a replacement for it.
     @MainActor func testALikelyDayKeepsItsOwnFiguresInTheRow() {
         let detail = details(rainChance: 80, rainAmount: 9.5, rainHours: 7,
-                             minutely: [0, 0.4]).first { $0.kind == .rain }
+                             rainSteps: [0, 0.4]).first { $0.kind == .rain }
 
         let separator = Locale.current.decimalSeparator ?? "."
         XCTAssertEqual(detail?.caption, "9\(separator)5 mm")
     }
 
-    @MainActor func testWithoutMinutelyDataNothingChanges() {
-        XCTAssertFalse(kinds(rainChance: 5, minutely: nil).contains(.rain))
-        XCTAssertTrue(kinds(rainChance: 80, minutely: nil).contains(.rain))
+    /// Where Apple publishes no minute forecast, the row is decided by the day
+    /// ahead alone.
+    @MainActor func testWithoutAMinuteForecastNothingChanges() {
+        XCTAssertFalse(kinds(rainChance: 5, rainSteps: nil).contains(.rain))
+        XCTAssertTrue(kinds(rainChance: 80, rainSteps: nil).contains(.rain))
     }
 
     // MARK: - Rain in the next day
@@ -87,25 +85,19 @@ nonisolated final class WeatherDetailsTests: XCTestCase {
     @MainActor func testRainThatHasAlreadyFallenDoesNotEarnTheRow() {
         let hourStart = Date(timeIntervalSince1970:
             (Date().timeIntervalSince1970 / 3_600).rounded(.down) * 3_600)
-        let stamp = DateFormatter()
-        stamp.locale = Locale(identifier: "en_US_POSIX")
-        stamp.calendar = Calendar(identifier: .gregorian)
-        stamp.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        stamp.timeZone = TimeZone(identifier: "UTC")
 
         // Ten hours behind now and fourteen ahead, with rain and a 76% chance
         // only in the first five — all of which are over.
-        let offsets = -10..<14
-        let hourly = HourlyWeatherResponse(
-            time: offsets.map { stamp.string(from: hourStart.addingTimeInterval(TimeInterval($0 * 3_600))) },
-            temperature_2m: offsets.map { _ in nil },
-            precipitation: offsets.map { $0 < -5 ? 0.3 : 0 },
-            precipitation_probability: offsets.map { $0 < -5 ? 76 : 0 }
-        )
+        let hours = (-10..<14).map { offset in
+            WeatherSnapshot.Hour(date: hourStart.addingTimeInterval(TimeInterval(offset * 3_600)),
+                                 temperature: 12,
+                                 precipitationChance: offset < -5 ? 76 : 0,
+                                 precipitation: offset < -5 ? 0.3 : 0)
+        }
         let weather = CityWeather(
             city: City(id: UUID(), name: "London", country: "United Kingdom",
                        countryCode: "GB", latitude: 51.5, longitude: -0.13),
-            response: TestResponse.make(rainChance: 76, rainAmount: 1.3, rainHours: 4, hourly: hourly)
+            snapshot: TestSnapshot.make(rainChance: 76, rainAmount: 1.3, rainHours: 4, hours: hours)
         )
 
         XCTAssertEqual(weather.precipitationChance, 0, "only hours still ahead count")
@@ -158,8 +150,10 @@ nonisolated final class WeatherDetailsTests: XCTestCase {
     }
 
     /// 1:20 pm UTC, so three hours on is still today and eighteen is tomorrow.
+    /// On the hour, as Apple's hours start in UTC, so rain three hours on
+    /// starts on the hour too.
     @MainActor private static func captionClock() -> (Date, TimeZone) {
-        (Date(timeIntervalSince1970: 1_788_960_000), TimeZone(secondsFromGMT: 0)!)
+        (Date(timeIntervalSince1970: 1_788_958_800), TimeZone(secondsFromGMT: 0)!)
     }
 
     /// Built with the app's own style, so the expectation holds in the German
@@ -195,24 +189,24 @@ nonisolated final class WeatherDetailsTests: XCTestCase {
         XCTAssertEqual(detail?.value, WeatherDetails.percentage(60))
     }
 
-    /// The strip under the row gives its own two-hour amount unless the row's
+    /// The strip under the row gives its own hour's amount unless the row's
     /// figure already is that amount. A day's total covers a different span,
     /// so under an amount-led row the strip must still say its own.
     @MainActor func testTheRowSaysWhichFigureItLeadsWith() {
         XCTAssertEqual(WeatherDetails.rainRowLead(weather(rainChance: 60, rainAmount: 3.5)), .chance)
         XCTAssertEqual(WeatherDetails.rainRowLead(weather(rainChance: 0, rainAmount: 3.5)), .amountAhead)
         XCTAssertEqual(WeatherDetails.rainRowLead(weather(rainChance: 0, rainAmount: 0.4,
-                                                          minutely: [0.2, 0.3])), .nextTwoHours)
+                                                          rainSteps: [0.2, 0.3])), .nextHour)
         XCTAssertNil(WeatherDetails.rainRowLead(weather(rainChance: 0, rainAmount: 0.4)))
     }
 
-    @MainActor private func weather(rainChance: Int?, rainAmount: Double?,
-                         minutely: [Double?]? = nil) -> CityWeather {
+    @MainActor private func weather(rainChance: Int, rainAmount: Double,
+                         rainSteps: [Double]? = nil) -> CityWeather {
         CityWeather(
             city: City(id: UUID(), name: "Test", country: "Testland",
                        countryCode: "AU", latitude: 0, longitude: 0),
-            response: TestResponse.make(rainChance: rainChance, rainAmount: rainAmount, rainHours: 2,
-                                        minutelyPrecipitation: minutely)
+            snapshot: TestSnapshot.make(rainChance: rainChance, rainAmount: rainAmount, rainHours: 2,
+                                        rainSteps: rainSteps)
         )
     }
 
@@ -292,37 +286,37 @@ nonisolated final class WeatherDetailsTests: XCTestCase {
 
     // MARK: - Helpers
 
-    @MainActor private func kinds(rainChance: Int? = 0,
-                       rainAmount: Double? = 0,
-                       rainHours: Double? = 0,
+    @MainActor private func kinds(rainChance: Int = 0,
+                       rainAmount: Double = 0,
+                       rainHours: Double = 0,
                        uv: Double = 0,
                        isNight: Bool = false,
                        dewPoint: Double = 10,
                        windSpeed: Double = 10,
                        windGusts: Double = 12,
                        visibilityKm: Double = 20,
-                       minutely: [Double?]? = nil) -> [WeatherDetail.Kind] {
+                       rainSteps: [Double]? = nil) -> [WeatherDetail.Kind] {
         details(rainChance: rainChance, rainAmount: rainAmount, rainHours: rainHours,
                 uv: uv, isNight: isNight, dewPoint: dewPoint,
                 windSpeed: windSpeed, windGusts: windGusts,
-                visibilityKm: visibilityKm, minutely: minutely).map(\.kind)
+                visibilityKm: visibilityKm, rainSteps: rainSteps).map(\.kind)
     }
 
-    @MainActor private func details(rainChance: Int? = 0,
-                         rainAmount: Double? = 0,
-                         rainHours: Double? = 0,
+    @MainActor private func details(rainChance: Int = 0,
+                         rainAmount: Double = 0,
+                         rainHours: Double = 0,
                          uv: Double = 0,
                          isNight: Bool = false,
                          dewPoint: Double = 10,
                          windSpeed: Double = 10,
                          windGusts: Double = 12,
                          visibilityKm: Double = 20,
-                         minutely: [Double?]? = nil) -> [WeatherDetail] {
+                         rainSteps: [Double]? = nil) -> [WeatherDetail] {
         let weather = CityWeather(
             city: City(id: UUID(), name: "Test", country: "Testland",
                        countryCode: "AU", latitude: 0, longitude: 0),
-            response: TestResponse.make(
-                isDay: isNight ? 0 : 1,
+            snapshot: TestSnapshot.make(
+                isDay: !isNight,
                 dewPoint: dewPoint,
                 windSpeed: windSpeed,
                 windGusts: windGusts,
@@ -331,7 +325,7 @@ nonisolated final class WeatherDetailsTests: XCTestCase {
                 rainChance: rainChance,
                 rainAmount: rainAmount,
                 rainHours: rainHours,
-                minutelyPrecipitation: minutely
+                rainSteps: rainSteps
             )
         )
         return WeatherDetails.build(for: weather, units: .metric)
@@ -345,7 +339,7 @@ nonisolated final class DetailsFollowTheAppClockTests: XCTestCase {
     @MainActor func testUVFollowsTheMomentItIsGiven() {
         let city = City(id: UUID(), name: "Testville", country: "Nowhere",
                         countryCode: "AU", latitude: 0, longitude: 0)
-        let weather = CityWeather(city: city, response: TestResponse.make(isDay: 1, uvIndex: 6))
+        let weather = CityWeather(city: city, snapshot: TestSnapshot.make(isDay: true, uvIndex: 6))
 
         let byDay = WeatherDetails.build(for: weather, units: .metric, now: Date())
         let afterSunset = WeatherDetails.build(for: weather, units: .metric,

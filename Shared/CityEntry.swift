@@ -27,7 +27,7 @@ nonisolated extension City {
 /// A value type held in an array on the `@Observable` view model, so a change
 /// to one city redraws that city's page without any manual plumbing.
 struct CityEntry: Identifiable, Equatable {
-    let city: City
+    var city: City
 
     /// True for the entry derived from CoreLocation. Replaced rather than
     /// duplicated when the device moves, and placed first only when it is new

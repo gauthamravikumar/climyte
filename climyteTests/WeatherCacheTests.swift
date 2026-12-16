@@ -34,21 +34,21 @@ nonisolated final class WeatherCacheTests: XCTestCase {
     }
 
     @MainActor func testASavedReadingComesBack() {
-        cache.save(city: city(1), response: TestResponse.make(temperature: 21))
+        cache.save(city: city(1), snapshot: TestSnapshot.make(temperature: 21))
 
-        XCTAssertEqual(cache.load(for: city(1))?.response.current.temperature_2m, 21)
+        XCTAssertEqual(cache.load(for: city(1))?.snapshot.current.temperature, 21)
     }
 
     @MainActor func testSavingTheSameCityTwiceReplacesRatherThanDuplicates() {
-        cache.save(city: city(1), response: TestResponse.make(temperature: 21))
-        cache.save(city: city(1), response: TestResponse.make(temperature: 25))
+        cache.save(city: city(1), snapshot: TestSnapshot.make(temperature: 21))
+        cache.save(city: city(1), snapshot: TestSnapshot.make(temperature: 25))
 
         XCTAssertEqual(cache.loadAll().count, 1)
-        XCTAssertEqual(cache.load(for: city(1))?.response.current.temperature_2m, 25)
+        XCTAssertEqual(cache.load(for: city(1))?.snapshot.current.temperature, 25)
     }
 
     @MainActor func testPruneKeepsOnlyTheCitiesGiven() {
-        for i in 0..<4 { cache.save(city: city(i), response: TestResponse.make()) }
+        for i in 0..<4 { cache.save(city: city(i), snapshot: TestSnapshot.make()) }
 
         cache.prune(keeping: [city(1), city(3)])
 
@@ -67,11 +67,11 @@ nonisolated final class WeatherCacheTests: XCTestCase {
         let count = 24
         let cities = (0..<count).map { city($0) }
         // Built here rather than inside the loop: only the cache is under test.
-        let responses = cities.map { _ in TestResponse.make() }
+        let snapshots = cities.map { _ in TestSnapshot.make() }
         let cache = self.cache!
 
         DispatchQueue.concurrentPerform(iterations: count) { index in
-            cache.save(city: cities[index], response: responses[index])
+            cache.save(city: cities[index], snapshot: snapshots[index])
         }
 
         let stored = Set(cache.loadAll().map(\.city.key))
@@ -83,14 +83,14 @@ nonisolated final class WeatherCacheTests: XCTestCase {
     /// moment the widget writes one.
     @MainActor func testConcurrentPrunesAndSavesLeaveTheFileIntact() {
         let cities = (0..<12).map { city($0) }
-        let responses = cities.map { _ in TestResponse.make() }
+        let snapshots = cities.map { _ in TestSnapshot.make() }
         let cache = self.cache!
 
         DispatchQueue.concurrentPerform(iterations: cities.count) { index in
             if index.isMultiple(of: 3) {
                 cache.prune(keeping: cities)
             } else {
-                cache.save(city: cities[index], response: responses[index])
+                cache.save(city: cities[index], snapshot: snapshots[index])
             }
         }
 
@@ -104,7 +104,7 @@ nonisolated final class WeatherCacheTests: XCTestCase {
     /// saved list any other way kept its payload on disk forever. A real
     /// device was found holding ten cached cities for three saved ones.
     @MainActor func testPruningIsDrivenByTheSavedListNotByDeletion() {
-        for i in 0..<6 { cache.save(city: city(i), response: TestResponse.make()) }
+        for i in 0..<6 { cache.save(city: city(i), snapshot: TestSnapshot.make()) }
         XCTAssertEqual(cache.loadAll().count, 6)
 
         // The saved list changes without any city being "removed".
@@ -115,7 +115,7 @@ nonisolated final class WeatherCacheTests: XCTestCase {
     }
 
     @MainActor func testPruningWithNothingToDropLeavesTheFileAlone() throws {
-        for i in 0..<3 { cache.save(city: city(i), response: TestResponse.make()) }
+        for i in 0..<3 { cache.save(city: city(i), snapshot: TestSnapshot.make()) }
         let file = directory.appendingPathComponent("cached-weather.json")
         let before = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
 

@@ -207,7 +207,7 @@ nonisolated enum SavedCities {
     /// replace it rather than sit beside it.
     nonisolated static let standIn = City(
         id: UUID(), name: "Sydney", country: "Australia", countryCode: "AU",
-        latitude: -33.8688, longitude: 151.2093
+        latitude: -33.8688, longitude: 151.2093, timeZoneIdentifier: "Australia/Sydney"
     )
 
     /// The cities on screen: the saved list, or the stand-in while nothing is
