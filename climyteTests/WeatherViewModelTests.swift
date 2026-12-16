@@ -88,8 +88,8 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
     /// cache was pruned against that fallback — deleting every other city's
     /// reading. The read failing is not evidence that a city was removed.
     @MainActor func testAFailedReadDoesNotPruneTheWeatherCache() throws {
-        cache.save(city: paris, response: makeResponse(temperature: 12))
-        cache.save(city: tokyo, response: makeResponse(temperature: 20))
+        cache.save(city: paris, snapshot: makeSnapshot(temperature: 12))
+        cache.save(city: tokyo, snapshot: makeSnapshot(temperature: 20))
         defaults.set(Data("not a list this build can read".utf8), forKey: "saved_cities")
 
         _ = makeViewModel()
@@ -110,7 +110,7 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
     /// A reader who genuinely has no cities is a different case, and pruning
     /// is correct there.
     @MainActor func testAnEmptyStoreStillPrunes() throws {
-        cache.save(city: paris, response: makeResponse(temperature: 12))
+        cache.save(city: paris, snapshot: makeSnapshot(temperature: 12))
 
         _ = makeViewModel()
 
@@ -412,7 +412,7 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
     @MainActor func testRemovingACityPrunesItsCachedWeather() {
         let viewModel = makeViewModel()
         viewModel.selectCity(makeTokyoResult())
-        cache.save(city: tokyo, response: makeResponse(temperature: 8))
+        cache.save(city: tokyo, snapshot: makeSnapshot(temperature: 8))
         XCTAssertNotNil(cache.load(for: tokyo))
 
         viewModel.removeCity(viewModel.entries[1])
@@ -479,9 +479,9 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.entries[0].isLoading)
     }
 
-    @MainActor func testServerErrorSurfacesAsAUserFacingMessage() async {
+    @MainActor func testAnUnavailableServiceSurfacesAsAUserFacingMessage() async {
         let service = StubWeatherService()
-        service.result = .failure(WeatherService.WeatherError.serverError(statusCode: 503))
+        service.result = .failure(WeatherService.WeatherError.unavailable)
         let viewModel = makeViewModel(service: service)
 
         await viewModel.refresh(cityKey: viewModel.entries[0].id)
@@ -489,13 +489,41 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.entries[0].errorMessage, "The weather service is unavailable right now.")
     }
 
-    @MainActor func testDecodingErrorNamesTheCity() {
+    @MainActor func testAnUnexplainedFailureNamesTheCity() {
         let message = WeatherViewModel.userMessage(
-            for: WeatherService.WeatherError.decodingError,
+            for: WeatherService.WeatherError.invalidLocation,
             city: City(id: UUID(), name: "Oslo", country: "Norway", countryCode: nil, latitude: 59.91, longitude: 10.75)
         )
 
-        XCTAssertEqual(message, "Couldn't read the weather data for Oslo.")
+        XCTAssertEqual(message, "Couldn't load weather for Oslo.")
+    }
+
+    /// WeatherKit does not say what time zone a place keeps, so a searched
+    /// city keeps the one MapKit gave it.
+    @MainActor func testASearchedCityKeepsItsTimeZone() {
+        let viewModel = makeViewModel()
+
+        viewModel.selectCity(makeTokyoResult())
+
+        XCTAssertEqual(viewModel.entries.last?.city.timeZoneIdentifier, "Asia/Tokyo")
+    }
+
+    /// A city saved before time zones were kept learns its zone from its
+    /// first fetch, so the lookup happens once rather than on every fetch.
+    @MainActor func testACitySavedWithoutATimeZoneKeepsTheOneItsFirstFetchFound() async {
+        var paris = City(id: UUID(), name: "Paris", country: "France", countryCode: "FR",
+                         latitude: 48.8566, longitude: 2.3522)
+        let service = StubWeatherService()
+        let viewModel = makeViewModel(service: service)
+        viewModel.selectCity(PlaceResult(name: "Paris", country: "France",
+                                         countryCode: "FR", latitude: 48.8566, longitude: 2.3522))
+        XCTAssertNil(viewModel.entries.last?.city.timeZoneIdentifier)
+
+        paris.timeZoneIdentifier = "Europe/Paris"
+        service.result = .success(CityWeather(city: paris, snapshot: makeSnapshot(temperature: 18)))
+        await viewModel.refresh(cityKey: paris.key)
+
+        XCTAssertEqual(viewModel.entries.last?.city.timeZoneIdentifier, "Europe/Paris")
     }
 
     /// One city failing must not blank out another city's page.
@@ -639,8 +667,8 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
         defaults.set(try JSONEncoder().encode([paris, tokyo]), forKey: "saved_cities")
 
         let fetchedAt = Date().addingTimeInterval(-3600)
-        cache.save(city: paris, response: makeResponse(temperature: 19), at: fetchedAt)
-        cache.save(city: tokyo, response: makeResponse(temperature: 8), at: fetchedAt)
+        cache.save(city: paris, snapshot: makeSnapshot(temperature: 19), at: fetchedAt)
+        cache.save(city: tokyo, snapshot: makeSnapshot(temperature: 8), at: fetchedAt)
 
         let viewModel = makeViewModel()
 
@@ -650,29 +678,29 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
     }
 
     @MainActor func testCacheKeepsCitiesSeparate() {
-        cache.save(city: paris, response: makeResponse(temperature: 19))
-        cache.save(city: tokyo, response: makeResponse(temperature: 8))
+        cache.save(city: paris, snapshot: makeSnapshot(temperature: 19))
+        cache.save(city: tokyo, snapshot: makeSnapshot(temperature: 8))
 
-        XCTAssertEqual(cache.load(for: paris)?.response.current.temperature_2m, 19)
-        XCTAssertEqual(cache.load(for: tokyo)?.response.current.temperature_2m, 8)
+        XCTAssertEqual(cache.load(for: paris)?.snapshot.current.temperature, 19)
+        XCTAssertEqual(cache.load(for: tokyo)?.snapshot.current.temperature, 8)
         XCTAssertEqual(cache.loadAll().count, 2)
     }
 
     @MainActor func testSavingTheSameCityTwiceReplacesRatherThanAccumulates() {
-        cache.save(city: paris, response: makeResponse(temperature: 19))
-        cache.save(city: paris, response: makeResponse(temperature: 25))
+        cache.save(city: paris, snapshot: makeSnapshot(temperature: 19))
+        cache.save(city: paris, snapshot: makeSnapshot(temperature: 25))
 
         XCTAssertEqual(cache.loadAll().count, 1)
-        XCTAssertEqual(cache.load(for: paris)?.response.current.temperature_2m, 25)
+        XCTAssertEqual(cache.load(for: paris)?.snapshot.current.temperature, 25)
     }
 
     @MainActor func testCacheRoundTripsThroughDisk() {
-        cache.save(city: paris, response: makeResponse(temperature: 19))
+        cache.save(city: paris, snapshot: makeSnapshot(temperature: 19))
 
         let reloaded = WeatherCache(directory: cacheDirectory).load(for: paris)
 
         XCTAssertEqual(reloaded?.city.name, "Paris")
-        XCTAssertEqual(reloaded?.response.current.temperature_2m, 19)
+        XCTAssertEqual(reloaded?.snapshot.current.temperature, 19)
     }
 
     @MainActor func testLoadReturnsNilWhenNothingHasBeenCached() {
@@ -716,7 +744,7 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
         // A cache left over from an earlier run, holding a city nobody saved.
         let ghost = City(id: UUID(), name: "Ghost", country: "Nowhere",
                          countryCode: "AU", latitude: 10, longitude: 10)
-        cache.save(city: ghost, response: makeResponse(temperature: 5))
+        cache.save(city: ghost, snapshot: makeSnapshot(temperature: 5))
 
         let viewModel = makeViewModel()
         viewModel.selectCity(makeTokyoResult())
@@ -731,7 +759,7 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
         for i in 0..<5 {
             let stale = City(id: UUID(), name: "Stale \(i)", country: "Nowhere",
                              countryCode: "AU", latitude: Double(i) + 20, longitude: 5)
-            cache.save(city: stale, response: makeResponse(temperature: 5))
+            cache.save(city: stale, snapshot: makeSnapshot(temperature: 5))
         }
         XCTAssertEqual(cache.loadAll().count, 5)
 
@@ -766,13 +794,13 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
 
     /// The date-rollover defect. `CityWeather` resolves which day is "today"
     /// when it is built, so an app left open overnight keeps labelling
-    /// yesterday "Today". Rebuilding from the same cached response fixes it
+    /// yesterday "Today". Rebuilding from the same cached reading fixes it
     /// without a request.
     @MainActor func testReturningToTheForegroundRebuildsFromTheCache() async {
         let service = StubWeatherService()
         service.result = .success(makeCityWeather())
         cache.save(city: WeatherViewModel.defaultCity,
-                   response: makeResponse(temperature: 17),
+                   snapshot: makeSnapshot(temperature: 17),
                    at: Date())
 
         let viewModel = makeViewModel(service: service)
@@ -781,14 +809,14 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
         await viewModel.refreshOnForeground()
 
         XCTAssertEqual(viewModel.entries.first?.weather?.temperature, 17,
-                       "Rebuilt from the cached response, not invented")
+                       "Rebuilt from the cached reading, not invented")
     }
 
     @MainActor func testAFreshReadingIsNotRefetchedOnReturningToTheForeground() async {
         let service = StubWeatherService()
         service.result = .success(makeCityWeather())
         cache.save(city: WeatherViewModel.defaultCity,
-                   response: makeResponse(temperature: 17),
+                   snapshot: makeSnapshot(temperature: 17),
                    at: Date())
 
         let viewModel = makeViewModel(service: service)
@@ -804,7 +832,7 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
         let service = StubWeatherService()
         service.result = .success(makeCityWeather(temperature: 25))
         cache.save(city: WeatherViewModel.defaultCity,
-                   response: makeResponse(temperature: 17),
+                   snapshot: makeSnapshot(temperature: 17),
                    at: Date().addingTimeInterval(-WeatherViewModel.foregroundRefreshAfter - 60))
 
         let viewModel = makeViewModel(service: service)
@@ -937,43 +965,37 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
                                 citiesSources: .init(mirror: citiesMirror, backingFile: nil))
     }
 
-    @MainActor private func makeTokyoResult() -> GeocodingResult {
-        GeocodingResult(id: 1, name: "Tokyo", latitude: 35.6762, longitude: 139.6503,
-                        country: "Japan", country_code: "JP", admin1: "Tokyo")
+    @MainActor private func makeTokyoResult() -> PlaceResult {
+        PlaceResult(name: "Tokyo", country: "Japan", countryCode: "JP",
+                    latitude: 35.6762, longitude: 139.6503, timeZoneIdentifier: "Asia/Tokyo")
     }
 
-    @MainActor private func makeDenverResult() -> GeocodingResult {
-        GeocodingResult(id: 2, name: "Denver", latitude: 39.7392, longitude: -104.9847,
-                        country: "United States", country_code: "US", admin1: "Colorado")
+    @MainActor private func makeDenverResult() -> PlaceResult {
+        PlaceResult(name: "Denver", country: "United States", countryCode: "US",
+                    latitude: 39.7392, longitude: -104.9847, timeZoneIdentifier: "America/Denver")
     }
 
     @MainActor private func makeCityWeather(cityName: String = "Sydney", temperature: Double = 22.5) -> CityWeather {
         let city = City(id: UUID(), name: cityName, country: "Australia", latitude: -33.8688, longitude: 151.2093)
-        return CityWeather(city: city, response: makeResponse(temperature: temperature))
+        return CityWeather(city: city, snapshot: makeSnapshot(temperature: temperature))
     }
 
-    @MainActor private func makeResponse(temperature: Double) -> WeatherResponse {
-        WeatherResponse(
-            latitude: -33.8688,
-            longitude: 151.2093,
-            utc_offset_seconds: 36000,
-            current: CurrentWeatherResponse(
-                temperature_2m: temperature,
-                apparent_temperature: temperature - 1,
-                is_day: 1,
-                weather_code: 0,
-                relative_humidity_2m: 60.0,
-                dew_point_2m: 10.0,
-                wind_speed_10m: 12.0,
-                wind_gusts_10m: 14.0,
-                visibility: 10000.0
+    @MainActor private func makeSnapshot(temperature: Double) -> WeatherSnapshot {
+        WeatherSnapshot(
+            timeZone: "Australia/Sydney",
+            current: WeatherSnapshot.Current(
+                temperature: temperature,
+                feelsLike: temperature - 1,
+                condition: .sunny,
+                isDaylight: true,
+                humidity: 60,
+                dewPoint: 10,
+                windSpeed: 12,
+                windGusts: 14,
+                visibility: 10_000
             ),
-            hourly: HourlyWeatherResponse(time: [], temperature_2m: []),
-            daily: DailyWeatherResponse(
-                time: [], temperature_2m_max: [],
-                temperature_2m_min: [], sunrise: [], sunset: [], uv_index_max: [],
-                daylight_duration: []
-            )
+            hours: [],
+            days: []
         )
     }
 }
@@ -982,7 +1004,7 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
 
 private final class StubWeatherService: WeatherFetching {
     var result: Result<CityWeather, Error>?
-    var searchResults: [GeocodingResult] = []
+    var searchResults: [PlaceSuggestion] = []
     var searchError: Error?
     var delayNanoseconds: UInt64 = 0
     private(set) var fetchCount = 0
@@ -1007,9 +1029,14 @@ private final class StubWeatherService: WeatherFetching {
         }
     }
 
-    func searchCities(query: String) async throws -> [GeocodingResult] {
+    func searchCities(query: String) async throws -> [PlaceSuggestion] {
         if let searchError { throw searchError }
         return searchResults
+    }
+
+    func place(for suggestion: PlaceSuggestion) async throws -> PlaceResult {
+        PlaceResult(name: suggestion.name, country: suggestion.detail, countryCode: nil,
+                    latitude: 1, longitude: 2)
     }
 }
 

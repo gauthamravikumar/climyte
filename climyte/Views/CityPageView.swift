@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import WeatherKit
 
 /// One city's worth of weather — a single page in the pager.
 ///
@@ -30,6 +31,12 @@ struct CityPageView: View {
     /// held upright, next to nothing on an open iPhone Duo or a phone on its
     /// side, where the status bar moves out of the way.
     @State private var topInset: CGFloat = 0
+
+    /// Apple's mark and legal link, once they have loaded.
+    @State private var weatherAttribution: WeatherAttribution?
+
+    /// The mark sits on the credit's line, so it grows with it.
+    @ScaledMetric(relativeTo: .caption2) private var markHeight: CGFloat = 11
 
     /// The page's distance from the screen's edges. More on a wide screen,
     /// where a phone's margin left the page crowding the corners.
@@ -117,21 +124,41 @@ struct CityPageView: View {
         }
     }
 
-    /// Open-Meteo's data is CC-BY, which asks for the source to be named where
-    /// the data is shown. At the foot of the page: you meet it if you read to
-    /// the end, which is where a credit belongs, and it costs the forecast
-    /// above it nothing.
+    /// Apple asks for its Weather mark and a link to its other data sources
+    /// wherever its data is shown. At the foot of the page: you meet it if
+    /// you read to the end, which is where a credit belongs, and it costs the
+    /// forecast above it nothing.
     private var attribution: some View {
-        // Two links rather than one: CC BY asks for the source to be named
-        // and the licence indicated by hyperlink, and a licence you cannot
-        // read is a poor indication of it. `tint` because a link left to
-        // itself renders in the system accent, which is the only colour the
-        // app does not have.
-        Text("[Weather from Open-Meteo](https://open-meteo.com) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)")
-            .font(.credit)
-            .foregroundStyle(theme.secondaryText)
-            .tint(theme.secondaryText)
-            .frame(minHeight: 44, alignment: .leading)
+        // `tint` because a link left to itself renders in the system accent,
+        // which is the only colour the app does not have.
+        HStack(spacing: 6) {
+            appleWeatherMark
+            Text(verbatim: "·")
+            Link("Other data sources",
+                 destination: weatherAttribution?.legalPageURL ?? AppleWeather.legalPage)
+        }
+        .font(.credit)
+        .foregroundStyle(theme.secondaryText)
+        .tint(theme.secondaryText)
+        .frame(minHeight: 44, alignment: .leading)
+        .task { weatherAttribution = await AppleWeather.attribution() }
+    }
+
+    /// Apple's own artwork, in the version for the page's ground. Its name in
+    /// text until the artwork arrives, or when it cannot.
+    private var appleWeatherMark: some View {
+        AsyncImage(url: theme.colorScheme == .dark
+                   ? weatherAttribution?.combinedMarkDarkURL
+                   : weatherAttribution?.combinedMarkLightURL) { image in
+            image
+                .resizable()
+                .scaledToFit()
+                .frame(height: markHeight)
+        } placeholder: {
+            Text(verbatim: "\u{F8FF} Weather")
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Apple Weather")
     }
 
     /// The page's own coordinates, so the reading can say where it ends.
@@ -201,5 +228,20 @@ struct CityPageView: View {
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Apple's attribution, fetched once and shared by every page.
+@MainActor
+private enum AppleWeather {
+    /// Where the legal link goes before the attribution has loaded.
+    static let legalPage = URL(string: "https://weatherkit.apple.com/legal-attribution.html")!
+
+    private static var loaded: WeatherAttribution?
+
+    static func attribution() async -> WeatherAttribution? {
+        if let loaded { return loaded }
+        loaded = try? await WeatherKit.WeatherService.shared.attribution
+        return loaded
     }
 }

@@ -9,7 +9,7 @@
 	<array/>
 
 	<!--
-	  Coordinates are sent to api.open-meteo.com to request a forecast. They
+	  Coordinates are sent to Apple's WeatherKit to request a forecast. They
 	  travel with no identifier attached, are not stored off-device by us, and
 	  are never used for tracking — but they do leave the device, so they are
 	  declared here rather than omitted.

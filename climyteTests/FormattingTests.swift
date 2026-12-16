@@ -208,38 +208,28 @@ nonisolated final class FormattingTests: XCTestCase {
     }
 }
 
-/// Two places can share a name, a state and a country — Oslo, Minnesota is two
-/// towns in two counties — and the results showed both as "Minnesota, United
-/// States", so the reader could not tell which one they were adding.
-nonisolated final class SearchResultRegionTests: XCTestCase {
+/// MapKit's completer names a town "Springfield, MO" over "United States".
+/// The row shows the town alone and the rest beside it, and the full text is
+/// what finds that one town again when it is tapped.
+nonisolated final class PlaceSuggestionTests: XCTestCase {
 
-    @MainActor private func place(_ id: Int, admin2: String?, admin1: String?, country: String?) -> GeocodingResult {
-        GeocodingResult(id: id, name: "Oslo", latitude: 0, longitude: 0,
-                        country: country, country_code: nil, admin1: admin1, admin2: admin2)
+    @MainActor func testTheTownIsSplitFromWhereItIs() {
+        let missouri = PlaceSuggestion(title: "Springfield, MO", subtitle: "United States")
+        XCTAssertEqual(missouri.name, "Springfield")
+        XCTAssertEqual(missouri.detail, "MO, United States")
+        XCTAssertEqual(missouri.id, "Springfield, MO, United States")
     }
 
-    @MainActor func testNamesakesInOneStateAreToldApartByTheirCounty() {
-        let marshall = place(1, admin2: "Marshall", admin1: "Minnesota", country: "United States")
-        let dodge = place(2, admin2: "Dodge", admin1: "Minnesota", country: "United States")
-        let results = [place(3, admin2: nil, admin1: "Oslo", country: "Norway"), marshall, dodge]
-
-        XCTAssertEqual(SearchResultsView.region(for: marshall, among: results),
-                       "Marshall, Minnesota, United States")
-        XCTAssertEqual(SearchResultsView.region(for: dodge, among: results),
-                       "Dodge, Minnesota, United States")
+    @MainActor func testATitleWithNoCommaIsAllName() {
+        let cavan = PlaceSuggestion(title: "Springfield", subtitle: "Co. Cavan, Ireland")
+        XCTAssertEqual(cavan.name, "Springfield")
+        XCTAssertEqual(cavan.detail, "Co. Cavan, Ireland")
     }
 
-    /// The county is noise when nothing else in the list could be mistaken
-    /// for this place, so the short form stays wherever it is enough.
-    @MainActor func testAPlaceWithNoNamesakeKeepsTheShortForm() {
-        let norway = place(3, admin2: "Oslo", admin1: "Oslo", country: "Norway")
-        let florida = place(4, admin2: "Manatee", admin1: "Florida", country: "United States")
-        let minnesota = place(1, admin2: "Marshall", admin1: "Minnesota", country: "United States")
-        let results = [norway, florida, minnesota]
-
-        XCTAssertEqual(SearchResultsView.region(for: norway, among: results), "Oslo, Norway")
-        XCTAssertEqual(SearchResultsView.region(for: florida, among: results), "Florida, United States")
-        XCTAssertEqual(SearchResultsView.region(for: minnesota, among: results), "Minnesota, United States")
+    @MainActor func testAnEmptySubtitleLeavesNoStrayComma() {
+        let bare = PlaceSuggestion(title: "Monaco", subtitle: "")
+        XCTAssertEqual(bare.detail, "")
+        XCTAssertEqual(bare.id, "Monaco")
     }
 }
 
@@ -367,30 +357,22 @@ nonisolated final class DaylightMinutesTests: XCTestCase {
 nonisolated final class HourlyRainChanceTests: XCTestCase {
 
     @MainActor func testEachHourCarriesItsChanceOfRain() {
-        let stamp = DateFormatter()
-        stamp.locale = Locale(identifier: "en_US_POSIX")
-        stamp.calendar = Calendar(identifier: .gregorian)
-        stamp.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        stamp.timeZone = TimeZone(secondsFromGMT: 0)
-
         let hourStart = Date(timeIntervalSince1970:
             (Date().timeIntervalSince1970 / 3_600).rounded(.down) * 3_600)
-        let hourly = HourlyWeatherResponse(
-            time: (0..<2).map { stamp.string(from: hourStart.addingTimeInterval(Double($0) * 3_600)) },
-            temperature_2m: [20, 19],
-            precipitation: [0, 1],
-            precipitation_probability: [10, 60]
-        )
+        let hours = [
+            WeatherSnapshot.Hour(date: hourStart, temperature: 20, precipitationChance: 10, precipitation: 0),
+            WeatherSnapshot.Hour(date: hourStart.addingTimeInterval(3_600), temperature: 19,
+                                 precipitationChance: 60, precipitation: 1),
+        ]
         let city = City(id: UUID(), name: "Testville", country: "Nowhere",
                         countryCode: "AU", latitude: 0, longitude: 0)
-        let weather = CityWeather(city: city, response: TestResponse.make(hourly: hourly))
+        let weather = CityWeather(city: city, snapshot: TestSnapshot.make(hours: hours))
 
         XCTAssertEqual(weather.hourlyForecasts.map(\.rainChance), [10, 60])
     }
 
     /// The Rain row's own threshold, so the two never disagree.
     @MainActor func testOnlyALikelyChanceIsShown() {
-        XCTAssertFalse(HourlyForecastView.isLikely(nil))
         XCTAssertFalse(HourlyForecastView.isLikely(19))
         XCTAssertTrue(HourlyForecastView.isLikely(20))
     }

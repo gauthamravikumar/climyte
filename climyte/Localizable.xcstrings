@@ -1,23 +1,12 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "[Weather from Open-Meteo](https://open-meteo.com) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "[Weather from Open-Meteo](https://open-meteo.com) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)"
-          }
-        }
-      }
-    },
-    "%@ · %@ in the next 2 hours" : {
+    "%@ · %@ in the next hour" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%1$@ · %2$@ in the next 2 hours"
+            "value" : "%1$@ · %2$@ in the next hour"
           }
         }
       }
@@ -136,12 +125,12 @@
         }
       }
     },
-    "%@. %@ in the next 2 hours, up to %@ an hour." : {
+    "%@. %@ in the next hour, up to %@ an hour." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%1$@. %2$@ in the next 2 hours, up to %3$@ an hour."
+            "value" : "%1$@. %2$@ in the next hour, up to %3$@ an hour."
           }
         }
       }
@@ -238,7 +227,7 @@
     "+1h" : {
 
     },
-    "+2h" : {
+    "+30m" : {
 
     },
     "7d" : {
@@ -262,6 +251,9 @@
           }
         }
       }
+    },
+    "Apple Weather" : {
+
     },
     "City search is unavailable right now." : {
       "extractionState" : "manual",
@@ -350,17 +342,6 @@
         }
       }
     },
-    "Couldn't read the weather data for %@." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't read the weather data for %@."
-          }
-        }
-      }
-    },
     "Couldn't search for cities (error %@)." : {
 
     },
@@ -443,9 +424,6 @@
         }
       }
     },
-    "Failed to parse the weather data response." : {
-
-    },
     "Falling now" : {
 
     },
@@ -501,7 +479,7 @@
         }
       }
     },
-    "in the next 2 hours" : {
+    "in the next hour" : {
 
     },
     "Loading weather for %@" : {
@@ -633,6 +611,9 @@
           }
         }
       }
+    },
+    "Other data sources" : {
+
     },
     "Pull down to refresh." : {
 
@@ -788,7 +769,7 @@
         }
       }
     },
-    "The API URL was invalid." : {
+    "The city's location is not valid." : {
 
     },
     "The request timed out." : {
@@ -836,7 +817,7 @@
         }
       }
     },
-    "The weather service returned an error (HTTP %@)." : {
+    "The weather service is unavailable." : {
 
     },
     "Today" : {

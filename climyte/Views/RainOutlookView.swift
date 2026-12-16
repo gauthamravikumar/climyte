@@ -5,15 +5,15 @@
 
 import SwiftUI
 
-/// The next two hours of rain, as one bar per quarter hour.
+/// The next hour of rain, as one bar per five minutes.
 ///
 /// Sits under the Rain row in the details block rather than standing as its own
 /// section: the row already says "Rain", and two headings for one subject read
 /// as two subjects.
 ///
-/// Bars rather than a curve because a bar *is* a quarter hour. The model gives
-/// eight buckets, and a line drawn through them would imply a continuity it
-/// does not claim.
+/// Bars rather than a curve because a bar *is* five minutes: the hour comes as
+/// twelve of them, and a line drawn through them would imply a continuity the
+/// forecast does not claim.
 ///
 /// Shown only for a wet outlook. A dry one has nothing worth a line.
 struct RainOutlookView: View {
@@ -21,18 +21,18 @@ struct RainOutlookView: View {
     let timeZone: TimeZone
     let theme: WeatherTheme
 
-    /// True when the row above already carries the two-hour amount, so the line
+    /// True when the row above already carries the hour's amount, so the line
     /// here need only say when.
     let amountIsAlreadyShown: Bool
 
     @Environment(\.unitSystem) private var units
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// Tall enough that a bar reads as a bar. At 46 the eight of them were
-    /// wider than they were high and read as blocks.
+    /// Tall enough that a bar reads as a bar. At 46, eight of them were wider
+    /// than they were high and read as blocks.
     @ScaledMetric(relativeTo: .caption) private var chartHeight: CGFloat = 68
 
-    /// At accessibility sizes eight bars stop being readable and the sentence
+    /// At accessibility sizes twelve bars stop being readable and the sentence
     /// carries it alone — the same trade `DailyForecastView` makes with its
     /// columns.
     private var isCompactLayout: Bool { typeSize.isAccessibilitySize }
@@ -58,13 +58,20 @@ struct RainOutlookView: View {
 
     private var summary: Text {
         let timing = timingPhrase
-        guard !amountIsAlreadyShown else { return Text(timing) }
+        guard !amountIsAlreadyShown, !totalRoundsToNothing else { return Text(timing) }
 
         let total = units.precipitation(outlook.total)
-        return Text("\(timing) · \(total) in the next 2 hours")
+        return Text("\(timing) · \(total) in the next hour")
     }
 
-    /// The first bucket is the quarter hour in progress, so rain in it is
+    /// An hour of light rain can come to less than the figure shows, and
+    /// "0.00 in in the next hour" reads as no rain beside bars that say
+    /// otherwise. The bars carry the amount then.
+    private var totalRoundsToNothing: Bool {
+        units.precipitation(outlook.total) == units.precipitation(0)
+    }
+
+    /// The first bucket is the five minutes in progress, so rain in it is
     /// falling now rather than on its way.
     private var timingPhrase: String {
         guard let arrival = outlook.arrival else { return String(localized: "Expected") }
@@ -81,21 +88,22 @@ struct RainOutlookView: View {
     /// The bars carry nothing to a reader who cannot see them, so the spoken
     /// form says the shape in words.
     private var spokenSummary: Text {
-        let total = units.precipitation(outlook.total)
         let rate = units.precipitation(outlook.peakRatePerHour)
-        return Text("\(timingPhrase). \(total) in the next 2 hours, up to \(rate) an hour.")
+        guard !totalRoundsToNothing else { return Text("\(timingPhrase), up to \(rate) an hour.") }
+        let total = units.precipitation(outlook.total)
+        return Text("\(timingPhrase). \(total) in the next hour, up to \(rate) an hour.")
     }
 
     // MARK: - The bars
 
     private var bars: some View {
-        HStack(alignment: .bottom, spacing: 4) {
+        HStack(alignment: .bottom, spacing: 3) {
             ForEach(Array(outlook.steps.enumerated()), id: \.offset) { _, step in
                 let fraction = min(step.millimetres / outlook.scale, 1)
 
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                     // Height already carries the amount; the weight reinforces
-                    // it, so a heavy quarter-hour reads before it is measured.
+                    // it, so a heavy five minutes reads before it is measured.
                     .fill(theme.primaryText.opacity(0.3 + 0.7 * fraction))
                     // A dry step keeps a stub rather than vanishing, so the row
                     // reads as a timeline with gaps in it rather than as bars
@@ -112,9 +120,9 @@ struct RainOutlookView: View {
         HStack {
             Text("now")
             Spacer(minLength: 8)
-            Text("+1h")
+            Text("+30m")
             Spacer(minLength: 8)
-            Text("+2h")
+            Text("+1h")
         }
         .font(.hourLabel)
         .foregroundStyle(theme.secondaryText)

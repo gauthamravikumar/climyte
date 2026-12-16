@@ -30,6 +30,12 @@ struct HourlyForecastView: View {
         }
     }
 
+    /// "12:30 am" overruns a column sized for "12 am", so a city whose hours
+    /// start at half past gets wider ones: fewer hours in view, none touching.
+    private var width: CGFloat {
+        hours.allSatisfy(\.startsOnTheHour) ? columnWidth : columnWidth * 1.3
+    }
+
     private var labels: some View {
         HStack(spacing: 0) {
             ForEach(hours) { hour in
@@ -47,7 +53,7 @@ struct HourlyForecastView: View {
                     // wet ones beside it stay on the same baseline.
                     if showsRain {
                         Text(Self.isLikely(hour.rainChance)
-                             ? WeatherDetails.percentage(hour.rainChance ?? 0) : " ")
+                             ? WeatherDetails.percentage(hour.rainChance) : " ")
                             .font(.hourRain)
                             .foregroundStyle(theme.primaryText)
                     }
@@ -56,7 +62,7 @@ struct HourlyForecastView: View {
                 // edge from how wide the text happens to be, so the hour and
                 // its temperature didn't line up with each other and the
                 // whole strip shifted when a reading gained a digit.
-                .frame(width: columnWidth, alignment: .leading)
+                .frame(width: width, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(spokenLabel(for: hour))
             }
@@ -69,13 +75,13 @@ struct HourlyForecastView: View {
 
     /// The Rain row's own threshold, so the strip and the row agree about
     /// which chances are worth a mention.
-    static func isLikely(_ chance: Int?) -> Bool {
-        (chance ?? 0) >= WeatherDetails.Threshold.rainChance
+    static func isLikely(_ chance: Int) -> Bool {
+        chance >= WeatherDetails.Threshold.rainChance
     }
 
     private func spokenLabel(for hour: HourlyForecast) -> String {
         let reading = String(localized: "\(hour.time), \(units.temperatureValue(hour.temperature)) degrees")
         guard Self.isLikely(hour.rainChance) else { return reading }
-        return String(localized: "\(reading), \(WeatherDetails.percentage(hour.rainChance ?? 0)) chance of rain")
+        return String(localized: "\(reading), \(WeatherDetails.percentage(hour.rainChance)) chance of rain")
     }
 }

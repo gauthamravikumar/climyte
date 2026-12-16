@@ -10,6 +10,22 @@ import XCTest
 /// city's IANA name rather than from a single instant's offset.
 nonisolated final class UnitsAndTimeZoneTests: XCTestCase {
 
+    /// Apple's hours start on the hour in UTC. Where the city's clock is
+    /// half or three quarters of an hour off that, the label keeps the
+    /// minutes, so it names the hour that was actually forecast. Asserted on
+    /// the digits, not the words, so it holds in every region CI runs.
+    @MainActor func testHoursStartingOffTheHourKeepTheirMinutes() {
+        let fivePMUTC = Date(timeIntervalSince1970: 1_797_440_400)  // 2026-12-16 17:00 UTC
+
+        XCTAssertTrue(fivePMUTC.hourLabel(in: TimeZone(identifier: "Asia/Kolkata")!).contains("30"),
+                      "22:30 in India")
+        XCTAssertTrue(fivePMUTC.hourLabel(in: TimeZone(identifier: "Asia/Kathmandu")!).contains("45"),
+                      "22:45 in Nepal")
+        XCTAssertFalse(fivePMUTC.hourLabel(in: TimeZone(identifier: "Europe/London")!).contains(":"),
+                       "On the hour, the hour alone")
+    }
+
+
     // MARK: - Per-dimension units
 
     @MainActor func testTheUnitedStatesIsImperialThroughout() {
@@ -90,80 +106,23 @@ nonisolated final class UnitsAndTimeZoneTests: XCTestCase {
 
     // MARK: - Time zones
 
-    /// The DST defect: a zone rebuilt from `utc_offset_seconds` answers with
-    /// the offset in force when the response was fetched, and applies it to
-    /// every date in the response — including dates on the other side of a
-    /// transition.
-    @MainActor func testSunTimesAfterADSTTransitionResolveToTheRightInstant() throws {
-        // Fetched in August, when Paris is on CEST (+2).
-        let response = parisResponse(includeZoneName: true)
+    /// Every time on the page is told in the city's own zone, not the
+    /// reader's.
+    @MainActor func testTheCityKeepsItsOwnTimeZone() {
+        var snapshot = TestSnapshot.make()
+        snapshot.timeZone = "Europe/Paris"
         let city = City(id: UUID(), name: "Paris", country: "France",
                         countryCode: "FR", latitude: 48.8566, longitude: 2.3522)
 
-        let weather = CityWeather(city: city, response: response)
-        XCTAssertEqual(weather.timeZone.identifier, "Europe/Paris")
-
-        // 26 October is after the transition, so Paris is on CET (+1) and
-        // 08:23 local is 07:23 UTC. Read through a fixed +2 it would be 06:23.
-        let october = try XCTUnwrap(weather.solarDays.last)
-        XCTAssertEqual(october.sunrise, isoUTC("2026-10-26T07:23:00Z"),
-                       "An hour out means the widget inverts its palette at the wrong time")
-    }
-
-    /// Responses cached before the zone name was requested must still decode
-    /// and still work, falling back to the offset.
-    @MainActor func testAResponseWithNoZoneNameStillDecodesAndFallsBack() throws {
-        let response = parisResponse(includeZoneName: false)
-        let city = City(id: UUID(), name: "Paris", country: "France",
-                        countryCode: "FR", latitude: 48.8566, longitude: 2.3522)
-
-        let weather = CityWeather(city: city, response: response)
-
-        XCTAssertNil(response.timezone)
-        XCTAssertEqual(weather.timeZone.secondsFromGMT(), 7200)
-        XCTAssertFalse(weather.solarDays.isEmpty, "The fallback still produces sun times")
+        XCTAssertEqual(CityWeather(city: city, snapshot: snapshot).timeZone.identifier, "Europe/Paris")
     }
 
     @MainActor func testAnUnrecognisedZoneNameFallsBackRatherThanFailing() {
-        var response = parisResponse(includeZoneName: true)
-        response.timezone = "Mars/Olympus_Mons"
+        var snapshot = TestSnapshot.make()
+        snapshot.timeZone = "Mars/Olympus_Mons"
 
         let city = City(id: UUID(), name: "Nowhere", country: "Nowhere",
                         countryCode: "FR", latitude: 0, longitude: 0)
-        XCTAssertEqual(CityWeather(city: city, response: response).timeZone.secondsFromGMT(), 7200)
-    }
-
-    // MARK: - Helpers
-
-    @MainActor private func isoUTC(_ string: String) -> Date {
-        let formatter = ISO8601DateFormatter()
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        return formatter.date(from: string)!
-    }
-
-    /// A response fetched in Paris in August whose daily block reaches past the
-    /// October DST transition.
-    @MainActor private func parisResponse(includeZoneName: Bool) -> WeatherResponse {
-        WeatherResponse(
-            latitude: 48.8566,
-            longitude: 2.3522,
-            utc_offset_seconds: 7200,
-            timezone: includeZoneName ? "Europe/Paris" : nil,
-            current: CurrentWeatherResponse(
-                temperature_2m: 18, apparent_temperature: 18, is_day: 1,
-                weather_code: 0, relative_humidity_2m: 60, dew_point_2m: 10,
-                wind_speed_10m: 10, wind_gusts_10m: 12, visibility: 20_000
-            ),
-            hourly: HourlyWeatherResponse(time: [], temperature_2m: []),
-            daily: DailyWeatherResponse(
-                time: ["2026-08-30", "2026-10-26"],
-                temperature_2m_max: [24, 14],
-                temperature_2m_min: [12, 6],
-                sunrise: ["2026-08-30T07:07", "2026-10-26T08:23"],
-                sunset: ["2026-08-30T20:47", "2026-10-26T18:22"],
-                uv_index_max: [4, 1],
-                daylight_duration: [49_200, 35_940]
-            )
-        )
+        XCTAssertEqual(CityWeather(city: city, snapshot: snapshot).timeZone, TimeZone.current)
     }
 }

@@ -9,7 +9,7 @@ struct SearchResultsView: View {
     let state: SearchState
     let theme: WeatherTheme
 
-    let onSelect: (GeocodingResult) -> Void
+    let onSelect: (PlaceSuggestion) -> Void
     let onRetry: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,14 +65,14 @@ struct SearchResultsView: View {
         .accessibilityLabel("Searching")
     }
 
-    private func list(_ results: [GeocodingResult]) -> some View {
+    private func list(_ results: [PlaceSuggestion]) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(results) { result in
                     Button {
                         onSelect(result)
                     } label: {
-                        row(for: result, among: results)
+                        row(for: result)
                     }
 
                     ThemeDivider(theme: theme)
@@ -81,7 +81,7 @@ struct SearchResultsView: View {
         }
     }
 
-    private func row(for result: GeocodingResult, among results: [GeocodingResult]) -> some View {
+    private func row(for result: PlaceSuggestion) -> some View {
         HStack(alignment: .firstTextBaseline) {
             // A Button centres a label's wrapped lines, so a long name such as
             // "Seattle International Raceway" broke into two centred lines.
@@ -93,7 +93,7 @@ struct SearchResultsView: View {
 
             Spacer()
 
-            Text(Self.region(for: result, among: results))
+            Text(result.detail)
                 .font(.searchResultRegion)
                 .foregroundStyle(theme.secondaryText)
                 .multilineTextAlignment(.trailing)
@@ -101,24 +101,6 @@ struct SearchResultsView: View {
         .padding(.vertical, 18)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-    }
-
-    /// Where a result is, as short as still tells it apart.
-    ///
-    /// Two places can share a name, a state and a country — Oslo, Minnesota
-    /// is two towns in two counties — and "Minnesota, United States" on both
-    /// rows left the reader guessing which one they were adding. The county
-    /// goes in front only then; anywhere else it is noise.
-    static func region(for result: GeocodingResult, among results: [GeocodingResult]) -> String {
-        let hasNamesake = results.contains {
-            $0.id != result.id && $0.name == result.name
-                && $0.admin1 == result.admin1 && $0.country == result.country
-        }
-        let county = hasNamesake && result.admin2 != result.admin1 ? result.admin2 : nil
-
-        return [county, result.admin1, result.country]
-            .compactMap { $0 }
-            .joined(separator: ", ")
     }
 
     private func failure(_ reason: String) -> some View {

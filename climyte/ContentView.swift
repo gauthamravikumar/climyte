@@ -136,10 +136,13 @@ struct ContentView: View {
             SearchResultsView(
                 state: viewModel.searchState,
                 theme: theme,
-                onSelect: { result in
-                    withAnimation(transitionAnimation) {
-                        viewModel.selectCity(result)
-                        isSearching = false
+                onSelect: { suggestion in
+                    Task {
+                        guard let place = await viewModel.lookUp(suggestion) else { return }
+                        withAnimation(transitionAnimation) {
+                            viewModel.selectCity(place)
+                            isSearching = false
+                        }
                     }
                 },
                 onRetry: viewModel.retrySearch

@@ -44,7 +44,7 @@ enum WeatherCondition: String, Codable {
     case rainy
     case snowy
     case stormy
-    
+
     /// Shown to the user, so localized rather than the raw case name.
     ///
     /// A clear sky is only sunny while the sun is up. After dark the same code
@@ -63,7 +63,7 @@ enum WeatherCondition: String, Codable {
         case .stormy: return String(localized: "Stormy", comment: "Weather condition")
         }
     }
-    
+
     /// The SF Symbol for the condition, for the one place the app shows one:
     /// the inline Lock Screen widget, where the whole sentence crowded the
     /// date beside it. A clear sky after dark is the moon, not the sun.
@@ -76,41 +76,6 @@ enum WeatherCondition: String, Codable {
         case .snowy: return "cloud.snow"
         case .stormy: return "cloud.bolt.rain"
         }
-    }
-
-    static func from(wmoCode: Int) -> WeatherCondition {
-        switch wmoCode {
-        case 0, 1:
-            return .sunny
-        case 2, 3:
-            return .cloudy
-        case 45, 48:
-            return .foggy
-        case 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82:
-            return .rainy
-        case 71, 73, 75, 77, 85, 86:
-            return .snowy
-        case 95, 96, 99:
-            return .stormy
-        default:
-            return .sunny
-        }
-    }
-}
-
-extension Array {
-    /// Index access that returns nil rather than trapping. The daily arrays are
-    /// parallel but the API does not guarantee they are the same length.
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
-    }
-}
-
-extension Array {
-    /// Bounds-checked access to an array of optionals, flattening the double
-    /// optional that `self[safe:]` would otherwise produce.
-    func value<T>(at index: Int) -> T? where Element == T? {
-        indices.contains(index) ? self[index] : nil
     }
 }
 
@@ -126,13 +91,18 @@ nonisolated struct City: Identifiable, Codable, Equatable {
 
     let latitude: Double
     let longitude: Double
-    
+
+    /// The city's IANA time zone, e.g. "Europe/Paris". Every time on its page
+    /// is told in it, and WeatherKit does not say what it is. Nil for a city
+    /// saved before this existed; its first fetch looks it up.
+    var timeZoneIdentifier: String?
+
     static func == (lhs: City, rhs: City) -> Bool {
         return lhs.latitude == rhs.latitude && lhs.longitude == rhs.longitude
     }
 }
 
-/// Sunrise and sunset for one day, as instants rather than display strings.
+/// Sunrise and sunset for one day.
 nonisolated struct SolarDay {
     let sunrise: Date
     let sunset: Date
@@ -146,27 +116,21 @@ struct CityWeather: Identifiable {
     let condition: WeatherCondition
     let hourlyForecasts: [HourlyForecast]
 
-    /// The city's actual time zone.
-    ///
-    /// Built from the IANA identifier where the response carries one, not from
-    /// `utc_offset_seconds`. An offset is a single instant's answer: rebuild a
-    /// zone from Paris's +2 in August and every date after the October
-    /// transition is an hour out — which is invisible in the displayed string,
-    /// because it round-trips through the same wrong offset, but wrong in the
-    /// sunrise and sunset *instants* the widget flips its palette on.
+    /// The city's actual time zone, not the reader's. A zone rebuilt from one
+    /// instant's UTC offset would put every date after a daylight-saving
+    /// change an hour out, including the sunrise and sunset instants the
+    /// widget flips its palette on.
     let timeZone: TimeZone
 
-    /// Rain over the next two hours, when the response carries it.
+    /// Rain over the next hour, where Apple publishes a minute forecast.
     ///
-    /// Nil for a cached response fetched before this was requested, and for
-    /// anywhere the model publishes no quarter-hour data. The section is absent
-    /// rather than empty in that case.
+    /// Nil everywhere else, and once a saved reading's hour has passed. The
+    /// section is absent rather than empty then.
     let rainOutlook: RainOutlook?
 
-    /// Sunrise and sunset for every day the response covers, in order.
+    /// Sunrise and sunset for every day the reading covers, in order.
     ///
-    /// Kept as dates rather than the formatted strings alongside them, because
-    /// the widget renders entries scheduled hours after the fetch that
+    /// The widget renders entries scheduled hours after the fetch that
     /// produced them and has to ask whether it is night *then*, not now.
     let solarDays: [SolarDay]
     let dailyForecasts: [DailyForecast]
@@ -191,7 +155,7 @@ struct CityWeather: Identifiable {
     let windGusts: Double
 
     /// Rain over the next 24 hours: what the Rain row and both widgets report.
-    /// Nil for a response cached before hourly rain was requested.
+    /// Nil once a saved reading has no hours left ahead of now.
     let rainAhead: RainAhead?
 
     /// The highest hourly chance of rain in the next 24 hours, 0-100.
@@ -207,9 +171,9 @@ struct CityWeather: Identifiable {
     /// Today's daylight minus yesterday's. Nil when yesterday is unavailable.
     let daylightChangeSeconds: Double?
 
-    /// The response this was built from, retained so a successful fetch can be
-    /// written to the cache and rebuilt later without a second parse.
-    let response: WeatherResponse
+    /// The reading this was built from, retained so a successful fetch can be
+    /// written to the cache and rebuilt later for a different moment.
+    let snapshot: WeatherSnapshot
 
     /// Whether it is night in this city right now.
     var isNight: Bool { isNight(at: Date()) }
@@ -221,13 +185,14 @@ struct CityWeather: Identifiable {
     /// hour after this evening night, straight through tomorrow's morning.
     func isNight(at date: Date) -> Bool {
         guard !solarDays.isEmpty else {
-            // No parseable sun times; the reading's own daylight flag is all
-            // that is left, and it can only speak for when it was fetched.
-            return response.current.is_day == 0
+            // No sun times at all, as under the polar night or the midnight
+            // sun; the reading's own daylight flag is all that is left, and it
+            // can only speak for when it was fetched.
+            return !snapshot.current.isDaylight
         }
 
         // The most recent sunrise on or before `date`. Nothing matching means
-        // `date` precedes every sunrise the response covers, which is night.
+        // `date` precedes every sunrise the reading covers, which is night.
         guard let day = solarDays.last(where: { $0.sunrise <= date }) else {
             return true
         }
@@ -254,51 +219,43 @@ struct CityWeather: Identifiable {
     func conditionSymbol(at date: Date = Date()) -> String {
         condition.symbolName(isNight: isNight(at: date))
     }
-    
-    /// A formatter for the API's own date strings.
-    ///
-    /// `en_US_POSIX` is the point. A bare DateFormatter inherits
-    /// `Locale.current`, including its calendar — so on a device whose Region
-    /// is Thailand, `string(from: Date())` yields the Buddhist year 2569 and
-    /// `date(from: "2026-08-31T06:00")` reads 2026 as a Buddhist year and
-    /// returns 1483. Neither then matches anything the API sent. This is a
-    /// Region setting, not a language one: it fires for an English-speaking
-    /// reader who has simply chosen a different region.
-    private static func apiFormatter(_ format: String, in timeZone: TimeZone) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = format
-        formatter.timeZone = timeZone
-        return formatter
-    }
 
-    init(city: City, response: WeatherResponse) {
+    init(city: City, snapshot: WeatherSnapshot) {
+        let now = Date()
+        let current = snapshot.current
+
         self.id = UUID()
         self.city = city
-        self.response = response
-        self.temperature = response.current.temperature_2m
-        self.feelsLike = response.current.apparent_temperature
-        self.condition = WeatherCondition.from(wmoCode: response.current.weather_code)
-        
-        let cityTimeZone = response.timezone.flatMap(TimeZone.init(identifier:))
-            ?? TimeZone(secondsFromGMT: response.utc_offset_seconds)
-            ?? TimeZone.current
+        self.snapshot = snapshot
+        self.temperature = current.temperature
+        self.feelsLike = current.feelsLike
+        self.condition = current.condition
+        self.humidity = current.humidity.toInt(.towardZero)
+        self.dewPoint = current.dewPoint
+        self.windSpeed = current.windSpeed
+        self.windGusts = current.windGusts
+        self.visibility = current.visibility / 1000.0
+
+        let cityTimeZone = TimeZone(identifier: snapshot.timeZone) ?? TimeZone.current
         self.timeZone = cityTimeZone
 
         // Gregorian explicitly, not Calendar.current. A reader whose Region is
-        // Thailand or Saudi Arabia has a Buddhist or Hijri calendar, and every
-        // date here is a Gregorian one the API sent us.
+        // Thailand or Saudi Arabia has a Buddhist or Hijri calendar, and
+        // "today" here is the city's own Gregorian day.
         var cityCalendar = Calendar(identifier: .gregorian)
         cityCalendar.timeZone = cityTimeZone
 
-        let isoFormatter = Self.apiFormatter("yyyy-MM-dd'T'HH:mm", in: cityTimeZone)
+        self.rainOutlook = snapshot.minutes.flatMap { RainOutlook(minutes: $0, now: now) }
+        self.rainAhead = RainAhead(hours: snapshot.hours, now: now)
 
-        self.rainOutlook = response.minutely_15.flatMap {
-            RainOutlook(times: $0.time, precipitation: $0.precipitation,
-                        parser: isoFormatter, now: Date())
-        }
-        let dateParser = Self.apiFormatter("yyyy-MM-dd", in: cityTimeZone)
+        // The reading starts with yesterday so day length can be compared
+        // with it. Today is found by date, not by position: a saved reading
+        // old enough for its days to have passed has no today, and taking
+        // another day's high, UV or daylight put figures on screen that
+        // looked right and were not today's.
+        let days = snapshot.days
+        let todayIndex = days.firstIndex { cityCalendar.isDate($0.date, inSameDayAs: now) }
+        let today = todayIndex.map { days[$0] }
 
         // Day names are for reading, so this one follows the reader's locale.
         // Its calendar is still pinned: weekday names are the same either way,
@@ -307,268 +264,234 @@ struct CityWeather: Identifiable {
         dayFormatter.dateFormat = "EEE"
         dayFormatter.timeZone = cityTimeZone
         dayFormatter.calendar = cityCalendar
-        
-        // The request asks for one past day so day length can be compared with
-        // yesterday, which means index 0 is *yesterday*, not today. Find today
-        // by date rather than assuming a position — that stays correct however
-        // many past days are requested.
-        // Dates are yyyy-MM-dd so they compare lexicographically. If today is
-        // not present, take the first day at or after it — falling back to
-        // index 0 would silently render yesterday as today, which looks
-        // entirely plausible and is wrong.
-        let todayKey = dateParser.string(from: Date())
-        // Today's own entry and nothing else. A saved forecast old enough for
-        // its days to have passed has no today, and taking another day's high,
-        // UV or daylight instead put figures on screen that looked right and
-        // were not today's.
-        let todayIndex = response.daily.time.firstIndex(of: todayKey)
 
         // The week starts at the first day not yet over; days already gone
         // are not a forecast.
-        let firstDayAhead = response.daily.time.firstIndex { $0 >= todayKey } ?? response.daily.time.count
-
-        var dailyList: [DailyForecast] = []
-        let dailyCount = min(response.daily.time.count, response.daily.temperature_2m_max.count, response.daily.temperature_2m_min.count)
-        
-        // Clamped: mismatched array lengths can put firstDayAhead past
-        // dailyCount, and `firstDayAhead..<dailyCount` traps when reversed.
-        for i in min(firstDayAhead, dailyCount)..<dailyCount {
-            let dateStr = response.daily.time[i]
-
-            // Drop a day the API has no readings for rather than charting a
-            // zero, which would put a false trough in the week's ribbon.
-            guard let low: Double = response.daily.temperature_2m_min.value(at: i),
-                  let high: Double = response.daily.temperature_2m_max.value(at: i) else { continue }
-
-            var dayLabel = dateStr
-            if let date = dateParser.date(from: dateStr) {
-                dayLabel = cityCalendar.isDateInToday(date)
-                    ? String(localized: "Today", comment: "Row label for today in the weekly forecast")
-                    : dayFormatter.string(from: date)
+        self.dailyForecasts = days
+            .filter { cityCalendar.compare($0.date, to: now, toGranularity: .day) != .orderedAscending }
+            .map { day in
+                DailyForecast(
+                    id: day.date,
+                    day: cityCalendar.isDate(day.date, inSameDayAs: now)
+                        ? String(localized: "Today", comment: "Row label for today in the weekly forecast")
+                        : dayFormatter.string(from: day.date),
+                    minTemp: day.low,
+                    maxTemp: day.high
+                )
             }
+        self.maxTemp = today?.high
+        self.minTemp = today?.low
+        self.coversToday = today != nil
+        self.uvIndex = today?.uvIndex ?? 0.0
 
-            let forecast = DailyForecast(
-                id: dateStr,
-                day: dayLabel,
-                minTemp: low,
-                maxTemp: high
-            )
-            dailyList.append(forecast)
+        let daylight = { (day: WeatherSnapshot.Day) in
+            day.daylight(latitude: city.latitude, longitude: city.longitude)
         }
-        self.dailyForecasts = dailyList
-        self.maxTemp = todayIndex.flatMap { response.daily.temperature_2m_max.value(at: $0) }
-        self.minTemp = todayIndex.flatMap { response.daily.temperature_2m_min.value(at: $0) }
-        self.coversToday = todayIndex != nil
-        
-        self.humidity = response.current.relative_humidity_2m.toInt(.towardZero)
-        self.dewPoint = response.current.dew_point_2m
-        self.windGusts = response.current.wind_gusts_10m
-
-        self.rainAhead = RainAhead(
-            times: response.hourly.time,
-            precipitation: response.hourly.precipitation,
-            probability: response.hourly.precipitation_probability,
-            parser: isoFormatter,
-            now: Date()
-        )
-
-        // A day holds at most 86,400 seconds of daylight; anything outside
-        // that is a broken response, and the row says nothing rather than
-        // report a change of a trillion minutes.
-        let possibleDaylight = 0.0...86_400.0
-        let daylight = { (index: Int) -> Double? in
-            response.daily.daylight_duration.value(at: index).flatMap { possibleDaylight.contains($0) ? $0 : nil }
-        }
-        let daylightToday: Double? = todayIndex.flatMap(daylight)
+        let daylightToday = today.flatMap(daylight)
         self.daylightSeconds = daylightToday
-        if let daylightToday, let todayIndex,
-           todayIndex > 0,
-           let yesterday = daylight(todayIndex - 1) {
+        if let daylightToday, let todayIndex, todayIndex > 0,
+           let yesterday = daylight(days[todayIndex - 1]) {
             self.daylightChangeSeconds = daylightToday - yesterday
         } else {
             self.daylightChangeSeconds = nil
         }
-        self.windSpeed = response.current.wind_speed_10m
-        self.uvIndex = todayIndex.flatMap { response.daily.uv_index_max.value(at: $0) } ?? 0.0
-        self.visibility = response.current.visibility / 1000.0
-        
+
         // `.shortened` rather than a hardcoded "h:mm a": the header clock in
         // CurrentConditionsView already honours the reader's 12/24-hour
         // setting, and a screen showing "4:13" beside "6:00 am" is showing two
         // different clocks.
         let sunTimeStyle = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: cityTimeZone)
-        
-        if let todayIndex, let sunriseStr: String = response.daily.sunrise.value(at: todayIndex),
-           let sunriseDate = isoFormatter.date(from: sunriseStr) {
-            self.sunriseFormatted = sunriseDate.formatted(sunTimeStyle).lowercased()
-        } else {
-            self.sunriseFormatted = "--"
-        }
-        
-        if let todayIndex, let sunsetStr: String = response.daily.sunset.value(at: todayIndex),
-           let sunsetDate = isoFormatter.date(from: sunsetStr) {
-            self.sunsetFormatted = sunsetDate.formatted(sunTimeStyle).lowercased()
-        } else {
-            self.sunsetFormatted = "--"
-        }
-        
-        // Every day the response covers, not just today: an entry rendered
-        // after midnight has to be judged against that day's own sunrise.
-        self.solarDays = zip(response.daily.sunrise, response.daily.sunset)
-            .compactMap { sunrise, sunset in
-                guard let sunrise, let sunset,
-                      let sunriseDate = isoFormatter.date(from: sunrise),
-                      let sunsetDate = isoFormatter.date(from: sunset) else { return nil }
-                return SolarDay(sunrise: sunriseDate, sunset: sunsetDate)
-            }
-        
-        // Same reasoning: "2 pm" for a 12-hour reader, "14" for a 24-hour one.
-        let hourStyle = Date.FormatStyle(timeZone: cityTimeZone)
-            .hour(.defaultDigits(amPM: .abbreviated))
-        
-        var hourlyList: [HourlyForecast] = []
-        let currentEpoch = Date().timeIntervalSince1970
-        let hourCount = min(response.hourly.time.count, response.hourly.temperature_2m.count)
-        var parsedHours = 0
-        
-        for i in 0..<hourCount {
-            guard parsedHours < 24 else { break }
-            let timeString = response.hourly.time[i]
-            
-            if let date = isoFormatter.date(from: timeString) {
-                // Keep only current and future hours (within a 24h window)
-                // Subtract 3600s (1h) so the user gets context of the current ongoing hour
-                if date.timeIntervalSince1970 >= currentEpoch - 3600 {
-                    // A null hour is skipped, not fatal: the rest of the day
-                    // is still worth showing.
-                    guard let temperature: Double = response.hourly.temperature_2m.value(at: i) else { continue }
+        self.sunriseFormatted = today?.sunrise?.formatted(sunTimeStyle).lowercased() ?? "--"
+        self.sunsetFormatted = today?.sunset?.formatted(sunTimeStyle).lowercased() ?? "--"
 
-                    let forecast = HourlyForecast(
-                        id: timeString,
-                        time: date.formatted(hourStyle).lowercased(),
-                        temperature: temperature,
-                        rainChance: response.hourly.precipitation_probability?.value(at: i)
-                    )
-                    hourlyList.append(forecast)
-                    parsedHours += 1
-                }
-            }
+        // Every day the reading covers, not just today: an entry rendered
+        // after midnight has to be judged against that day's own sunrise.
+        self.solarDays = days.compactMap { day in
+            guard let sunrise = day.sunrise, let sunset = day.sunset else { return nil }
+            return SolarDay(sunrise: sunrise, sunset: sunset)
         }
-        self.hourlyForecasts = hourlyList
+
+        // The hour in progress and the 23 after it. An hour that started up
+        // to an hour ago is still the one under way.
+        self.hourlyForecasts = snapshot.hours
+            .filter { $0.date >= now.addingTimeInterval(-3_600) }
+            .prefix(24)
+            .map { hour in
+                HourlyForecast(
+                    id: hour.date,
+                    time: hour.date.hourLabel(in: cityTimeZone),
+                    startsOnTheHour: hour.date.startsOnTheHour(in: cityTimeZone),
+                    temperature: hour.temperature,
+                    rainChance: hour.precipitationChance
+                )
+            }
     }
 }
 
-/// `id` is the raw API timestamp rather than a fresh UUID, so the same hour
-/// keeps its identity across refreshes and SwiftUI animates the value change
+extension Date {
+
+    /// Names the hour that starts at this moment, on the city's clock: "2 pm"
+    /// for a 12-hour reader, "14" for a 24-hour one.
+    ///
+    /// Apple's hours start on the hour in UTC, so in India, Nepal, Adelaide
+    /// or Newfoundland they start at half past or quarter to. Those keep
+    /// their minutes ("10:30 pm"): "10 pm" would name an hour that began half
+    /// an hour earlier than the one forecast.
+    nonisolated func hourLabel(in timeZone: TimeZone) -> String {
+        let style = startsOnTheHour(in: timeZone)
+            ? Date.FormatStyle(timeZone: timeZone).hour(.defaultDigits(amPM: .abbreviated))
+            : Date.FormatStyle(date: .omitted, time: .shortened, timeZone: timeZone)
+        return formatted(style).lowercased()
+    }
+
+    nonisolated func startsOnTheHour(in timeZone: TimeZone) -> Bool {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar.component(.minute, from: self) == 0
+    }
+}
+
+/// `id` is the hour itself rather than a fresh UUID, so the same hour keeps
+/// its identity across refreshes and SwiftUI animates the value change
 /// instead of rebuilding every row.
 struct HourlyForecast: Identifiable {
-    let id: String   // e.g. "2026-07-25T23:00"
-    let time: String // e.g. "11 pm"
+    let id: Date
+    let time: String // e.g. "11 pm", or "11:30 pm" in India
+
+    /// False where the city's hours start at half past or quarter to, whose
+    /// labels carry minutes and need wider columns.
+    let startsOnTheHour: Bool
     let temperature: Double
 
-    /// The chance of rain in this hour, 0-100. Nil where the model publishes
-    /// none, and for a response cached before it was requested.
-    var rainChance: Int? = nil
+    /// The chance of rain in this hour, 0-100.
+    let rainChance: Int
 }
 
 struct DailyForecast: Identifiable {
-    let id: String  // e.g. "2026-07-25"
+    let id: Date    // the midnight that starts the day, in the city
     let day: String // e.g. "Today", "Wed"
     let minTemp: Double
     let maxTemp: Double
 }
 
-// MARK: - Open-Meteo Geocoding Decodable Structures
-nonisolated struct GeocodingResponse: Decodable {
-    let results: [GeocodingResult]?
-}
+// MARK: - City search
 
-nonisolated struct GeocodingResult: Decodable, Identifiable, Equatable {
-    let id: Int
+/// A row in the search list: a town as MapKit's completer names it, before
+/// it has been looked up.
+///
+/// The completer lists every Springfield; a one-shot search returns only the
+/// one it thinks you meant. Only the row that is tapped is looked up, so
+/// typing does not spend a lookup per row.
+nonisolated struct PlaceSuggestion: Identifiable, Equatable, Sendable {
     let name: String
-    let latitude: Double
-    let longitude: Double
+
+    /// Where it is, as MapKit tells namesakes apart: "MO, United States".
+    let detail: String
+
+    /// The completer gives "Springfield, MO" over "United States"; the row
+    /// shows the town alone, with the rest beside it.
+    init(title: String, subtitle: String) {
+        let parts = title.split(separator: ", ", maxSplits: 1).map(String.init)
+        name = parts.first ?? title
+        detail = (parts.dropFirst() + [subtitle]).filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// The suggestion's full text. Searched for, it finds the same town.
+    var id: String { detail.isEmpty ? name : "\(name), \(detail)" }
+}
+
+/// A suggestion once looked up: everything needed to save the city.
+nonisolated struct PlaceResult: Equatable {
+    let name: String
     let country: String?
-    let country_code: String?
-    let admin1: String?
-
-    /// The county or district. Shown only to tell apart namesakes that share
-    /// a state, so a response without it costs nothing.
-    var admin2: String? = nil
-}
-
-// MARK: - Open-Meteo Weather Decodable Structures
-nonisolated struct WeatherResponse: Codable {
+    let countryCode: String?
     let latitude: Double
     let longitude: Double
-    let utc_offset_seconds: Int
+    var timeZoneIdentifier: String? = nil
+}
 
-    /// The city's IANA zone, e.g. "Europe/Paris", from `timezone=auto`.
+// MARK: - A reading as fetched
+
+/// One fetch for one city, in the app's own terms: metric units, the six
+/// conditions, and instants rather than display strings.
+///
+/// What the cache keeps and what `CityWeather` is built from. Keeping the
+/// reading rather than the built page lets a page rebuilt from the cache
+/// re-resolve "today", the hours ahead and the rain timing against the
+/// present moment.
+nonisolated struct WeatherSnapshot: Codable, Equatable {
+    /// The city's IANA time zone, e.g. "Europe/Paris".
+    var timeZone: String
+    var current: Current
+    var hours: [Hour]
+
+    /// From yesterday on, so today's daylight can be compared with it.
+    var days: [Day]
+
+    /// Rain minute by minute over the next hour. Nil where Apple publishes
+    /// no minute forecast.
+    var minutes: [Minute]?
+
+    nonisolated struct Current: Codable, Equatable {
+        var temperature: Double     // °C
+        var feelsLike: Double       // °C
+        var condition: WeatherCondition
+        var isDaylight: Bool
+        var humidity: Double        // 0-100
+        var dewPoint: Double        // °C
+        var windSpeed: Double       // km/h
+        var windGusts: Double       // km/h
+        var visibility: Double      // metres
+    }
+
+    nonisolated struct Hour: Codable, Equatable {
+        /// The start of the hour.
+        var date: Date
+        var temperature: Double     // °C
+        var precipitationChance: Int // 0-100
+        var precipitation: Double   // mm
+    }
+
+    nonisolated struct Day: Codable, Equatable {
+        /// The midnight that starts the day, in the city.
+        var date: Date
+        var high: Double            // °C
+        var low: Double             // °C
+
+        /// Nil on a day the sun does not rise, or does not set.
+        var sunrise: Date?
+        var sunset: Date?
+        var uvIndex: Double
+    }
+
+    nonisolated struct Minute: Codable, Equatable {
+        var date: Date
+        var precipitationRate: Double // mm an hour
+    }
+}
+
+extension WeatherSnapshot.Day {
+
+    /// Seconds of daylight in the day.
     ///
-    /// Optional so that responses cached before this was requested still
-    /// decode — a non-optional field here would have invalidated every
-    /// reader's cache on upgrade.
-    var timezone: String?
-    let current: CurrentWeatherResponse
-    let hourly: HourlyWeatherResponse
-    let daily: DailyWeatherResponse
-
-    /// Quarter-hour precipitation, for the next two hours.
-    ///
-    /// Optional for the same reason `timezone` is: every reader has a cached
-    /// response from before this was asked for, and a non-optional field here
-    /// would throw all of them away on upgrade.
-    var minutely_15: MinutelyWeatherResponse?
-}
-
-nonisolated struct MinutelyWeatherResponse: Codable {
-    let time: [String]
-    let precipitation: [Double?]
-}
-
-nonisolated struct CurrentWeatherResponse: Codable {
-    let temperature_2m: Double
-    let apparent_temperature: Double
-    let is_day: Int
-    let weather_code: Int
-    let relative_humidity_2m: Double
-    let dew_point_2m: Double
-    let wind_speed_10m: Double
-    let wind_gusts_10m: Double
-    let visibility: Double
-}
-
-nonisolated struct HourlyWeatherResponse: Codable {
-    let time: [String]
-
-    /// Optional for the same reason the daily arrays are: Open-Meteo sends
-    /// null past the horizon of the model backing a field, and one null in a
-    /// non-optional array fails the whole decode. That asymmetry meant a
-    /// single missing hour cost the reader the entire city — temperature,
-    /// forecast and all — reported as "Couldn't read the weather data".
-    let temperature_2m: [Double?]
-
-    /// Hourly rain and its chance, for the Rain row's next 24 hours. `var` with
-    /// a nil default, which buys two things: a response cached before these
-    /// were requested still decodes rather than being thrown away, and the
-    /// memberwise initialiser keeps the shape the tests already call it with.
-    var precipitation: [Double?]? = nil
-    var precipitation_probability: [Int?]? = nil
-}
-
-nonisolated struct DailyWeatherResponse: Codable {
-    let time: [String]
-
-    /// Every value here is optional because Open-Meteo sends null past the
-    /// horizon of the model backing it, and a single null in a non-optional
-    /// array fails the entire decode — blanking the city rather than the one
-    /// day that is missing.
-    let temperature_2m_max: [Double?]
-    let temperature_2m_min: [Double?]
-    let sunrise: [String?]
-    let sunset: [String?]
-    let uv_index_max: [Double?]
-    let daylight_duration: [Double?]
+    /// Under the midnight sun or the polar night there is no sunrise or
+    /// sunset at all, and the sun's height at midday says which it is. A day
+    /// with only one of the two is a polar day turning, and says nothing.
+    nonisolated func daylight(latitude: Double, longitude: Double) -> Double? {
+        switch (sunrise, sunset) {
+        case let (sunrise?, sunset?):
+            // A sunset before the sunrise is the tail of the night before's
+            // daylight and the start of the next: the night is what lies
+            // between them.
+            let span = sunset.timeIntervalSince(sunrise)
+            return span >= 0 ? span : 86_400 + span
+        case (nil, nil):
+            let midday = date.addingTimeInterval(43_200)
+            return SolarPosition.isSunUp(at: midday, latitude: latitude, longitude: longitude) ? 86_400 : 0
+        default:
+            return nil
+        }
+    }
 }
 
 struct WeatherTheme {

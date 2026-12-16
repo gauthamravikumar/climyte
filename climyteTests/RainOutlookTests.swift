@@ -10,103 +10,86 @@ nonisolated final class RainOutlookTests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_788_960_000)
 
-    // MARK: - Reading the response
+    // MARK: - Reading the minute forecast
 
-    /// The forecast request asks for a past day, so the quarter-hour block can
-    /// begin well before now. Showing those would make "the next 2 hours" a lie.
-    @MainActor func testStepsBeforeNowAreDropped() throws {
-        let outlook = try XCTUnwrap(make(
-            offsets: [-120, -60, -15, 0, 15, 30],
-            millimetres: [9, 9, 0.2, 0.3, 0.4, 0]
-        ))
+    /// Minutes already over are not an outlook. The minute in progress is
+    /// kept: it has not finished raining yet.
+    @MainActor func testMinutesBeforeNowAreDropped() throws {
+        let minutes = (-10..<10).map { minute(at: $0, rate: $0 < 0 ? 600 : 12) }
+        let outlook = try XCTUnwrap(RainOutlook(minutes: minutes, now: now))
 
-        // The quarter hour in progress is kept: it has not finished raining yet.
-        XCTAssertEqual(outlook.steps.count, 4)
-        XCTAssertEqual(outlook.steps.map(\.millimetres), [0.2, 0.3, 0.4, 0])
+        XCTAssertEqual(outlook.steps.count, 2)
+        XCTAssertEqual(outlook.steps[0].millimetres, 1, accuracy: 0.0001)
+        XCTAssertEqual(outlook.steps[0].time, now)
     }
 
-    @MainActor func testNoMoreThanTwoHoursIsKept() throws {
-        let outlook = try XCTUnwrap(make(
-            offsets: Array(stride(from: 0, through: 180, by: 15)),
-            millimetres: Array(repeating: 0.2, count: 13)
-        ))
-
+    @MainActor func testNoMoreThanAnHourIsKept() throws {
+        let outlook = try XCTUnwrap(RainOutlook(minutes: (0..<90).map { minute(at: $0, rate: 1) }, now: now))
         XCTAssertEqual(outlook.steps.count, RainOutlook.stepCount)
     }
 
-    /// A null step is the model saying "nothing here", not a gap in the data.
-    @MainActor func testNullStepsReadAsDry() throws {
-        let outlook = try XCTUnwrap(make(
-            offsets: [0, 15, 30], millimetres: [0.4, nil, 0.2]
-        ))
+    /// Each minute's rate is an hour's worth, so five minutes at 0, 6, 12, 18
+    /// and 24 mm an hour put down a millimetre between them.
+    @MainActor func testFiveMinutesMakeOneStep() throws {
+        let rates: [Double] = [0, 6, 12, 18, 24]
+        let outlook = try XCTUnwrap(RainOutlook(
+            minutes: rates.enumerated().map { minute(at: $0.offset, rate: $0.element) }, now: now))
 
-        XCTAssertEqual(outlook.steps.map(\.millimetres), [0.4, 0, 0.2])
+        XCTAssertEqual(outlook.steps.count, 1)
+        XCTAssertEqual(outlook.steps[0].millimetres, 1, accuracy: 0.0001)
     }
 
-    /// A negative amount is meaningless and would draw a bar hanging below the
+    /// A negative rate is meaningless and would draw a bar hanging below the
     /// baseline.
-    @MainActor func testNegativeAmountsAreClampedToZero() throws {
-        let outlook = try XCTUnwrap(make(offsets: [0, 15], millimetres: [-3, 0.2]))
+    @MainActor func testNegativeRatesCountAsDry() throws {
+        let outlook = try XCTUnwrap(make([-3, 0.2]))
         XCTAssertEqual(outlook.steps[0].millimetres, 0)
     }
 
-    @MainActor func testAnEmptyOrEntirelyPastBlockGivesNothing() {
-        XCTAssertNil(make(offsets: [], millimetres: []))
-        XCTAssertNil(make(offsets: [-180, -120, -60], millimetres: [1, 1, 1]))
+    @MainActor func testAnEmptyOrEntirelyPastHourGivesNothing() {
+        XCTAssertNil(RainOutlook(minutes: [], now: now))
+        XCTAssertNil(RainOutlook(minutes: (-90 ..< -30).map { minute(at: $0, rate: 5) }, now: now))
     }
 
-    /// An unreadable timestamp must not take the rest of the block with it.
-    @MainActor func testAnUnreadableTimestampSkipsOnlyItsOwnStep() throws {
-        let times = ["not a date", string(offset: 15), string(offset: 30)]
-        let outlook = try XCTUnwrap(
-            RainOutlook(times: times, precipitation: [5, 0.3, 0.4],
-                        parser: formatter(), now: now)
-        )
+    // MARK: - What the strip says
 
-        XCTAssertEqual(outlook.steps.map(\.millimetres), [0.3, 0.4])
-    }
-
-    // MARK: - What the card says
-
+    /// Four tenths of a millimetre an hour is the line between damp air and
+    /// rain: a thirtieth of a millimetre in five minutes.
     @MainActor func testDryMeansNoStepReachesTheThreshold() throws {
-        let damp = try XCTUnwrap(make(offsets: [0, 15], millimetres: [0.05, 0.09]))
+        let damp = try XCTUnwrap(make([0.02, 0.03]))
         XCTAssertTrue(damp.isDry)
 
-        let wet = try XCTUnwrap(make(offsets: [0, 15], millimetres: [0, 0.1]))
+        let wet = try XCTUnwrap(make([0, 0.04]))
         XCTAssertFalse(wet.isDry)
     }
 
     @MainActor func testTotalIsEverythingExpectedToFall() throws {
-        let outlook = try XCTUnwrap(make(
-            offsets: [0, 15, 30, 45], millimetres: [0.3, 0.5, 0.8, 0.1]
-        ))
+        let outlook = try XCTUnwrap(make([0.3, 0.5, 0.8, 0.1]))
         XCTAssertEqual(outlook.total, 1.7, accuracy: 0.0001)
     }
 
     @MainActor func testArrivalIsTheFirstWetStepNotTheHeaviest() throws {
-        let outlook = try XCTUnwrap(make(
-            offsets: [0, 15, 30], millimetres: [0, 0.2, 4.0]
-        ))
+        let outlook = try XCTUnwrap(make([0, 0.2, 4.0]))
 
-        XCTAssertEqual(outlook.arrival?.millimetres, 0.2)
-        XCTAssertEqual(outlook.peak?.millimetres, 4.0)
+        XCTAssertEqual(outlook.arrival?.millimetres ?? 0, 0.2, accuracy: 0.0001)
+        XCTAssertEqual(outlook.peak?.millimetres ?? 0, 4.0, accuracy: 0.0001)
     }
 
-    /// The rate is the number people recognise, and a quarter hour's fall is
-    /// four times as much in an hour. Reporting the bucket as though it were an
-    /// hourly rate would understate a downpour fourfold.
-    @MainActor func testPeakRateIsPerHourNotPerQuarter() throws {
-        let outlook = try XCTUnwrap(make(offsets: [0, 15], millimetres: [0.5, 1.5]))
+    /// The rate is the number people recognise, and five minutes' fall is
+    /// twelve times as much in an hour. Reporting the step as though it were an
+    /// hourly rate would understate a downpour twelvefold.
+    @MainActor func testPeakRateIsPerHourNotPerStep() throws {
+        let outlook = try XCTUnwrap(make([0.25, 0.5]))
         XCTAssertEqual(outlook.peakRatePerHour, 6.0, accuracy: 0.0001)
     }
 
     /// Scaling purely to the heaviest step would draw a drizzle at full height,
     /// where it reads as a downpour.
     @MainActor func testDrizzleDoesNotFillTheChart() throws {
-        let drizzle = try XCTUnwrap(make(offsets: [0, 15], millimetres: [0.1, 0.2]))
-        XCTAssertEqual(drizzle.scale, 0.5, accuracy: 0.0001)
+        let drizzle = try XCTUnwrap(make([0.05, 0.1]))
+        XCTAssertEqual(drizzle.scale, 2.0 / 12, accuracy: 0.0001, "two millimetres an hour at least")
 
-        let downpour = try XCTUnwrap(make(offsets: [0, 15], millimetres: [1, 3]))
+        let downpour = try XCTUnwrap(make([1, 3]))
         XCTAssertEqual(downpour.scale, 3, accuracy: 0.0001,
                        "past the floor the chart scales to what is actually falling")
     }
@@ -115,8 +98,8 @@ nonisolated final class RainOutlookTests: XCTestCase {
 
     /// London at 2 pm: every drop fell before 5 am. None of it may count.
     @MainActor func testRainThatHasAlreadyFallenIsLeftOut() throws {
-        let rain: [Double?] = [0.4, 0.2, 0, 0.6, 0.1] + Array(repeating: 0.0, count: 19)
-        let chance: [Int?] = [62, 71, 76, 76, 69] + Array(repeating: 0, count: 19)
+        let rain: [Double] = [0.4, 0.2, 0, 0.6, 0.1] + Array(repeating: 0.0, count: 19)
+        let chance: [Int] = [62, 71, 76, 76, 69] + Array(repeating: 0, count: 19)
         let ahead = try XCTUnwrap(hours(from: -10, rain: rain, chance: chance))
 
         XCTAssertEqual(ahead.chance, 0)
@@ -151,49 +134,38 @@ nonisolated final class RainOutlookTests: XCTestCase {
         XCTAssertEqual(ahead.start, now.addingTimeInterval(TimeInterval((-20 + 120) * 60)))
     }
 
-    /// A cached response from before hourly rain was requested carries neither
-    /// array. Nothing beats a guess from stale daily figures.
-    @MainActor func testAResponseWithoutHourlyRainGivesNothing() {
-        XCTAssertNil(RainAhead(times: [string(offset: 40)], precipitation: nil, probability: nil,
-                               parser: formatter(), now: now))
-    }
-
-    @MainActor func testAMissingProbabilityLeavesTheChanceUnknown() throws {
-        let ahead = try XCTUnwrap(hours(from: 0, rain: [1, 0], chance: nil))
-
-        XCTAssertNil(ahead.chance)
-        XCTAssertEqual(ahead.amount, 1, accuracy: 0.0001)
+    /// A saved reading a day old has no hours left ahead. Nothing beats a
+    /// guess from hours long gone.
+    @MainActor func testAReadingWithNoHoursAheadGivesNothing() {
+        XCTAssertNil(hours(from: -30, rain: [1, 1], chance: [50, 50]))
+        XCTAssertNil(RainAhead(hours: [], now: now))
     }
 
     // MARK: - Helpers
 
-    /// Hourly times on the hour, starting `first` hours from the one in
-    /// progress. `now` is twenty minutes past the hour.
-    @MainActor private func hours(from first: Int, rain: [Double?], chance: [Int?]?) -> RainAhead? {
-        let times = rain.indices.map { string(offset: -20 + 60 * (first + $0)) }
-        return RainAhead(times: times, precipitation: rain, probability: chance,
-                         parser: formatter(), now: now)
+    @MainActor private func minute(at offset: Int, rate: Double) -> WeatherSnapshot.Minute {
+        WeatherSnapshot.Minute(date: now.addingTimeInterval(TimeInterval(offset * 60)), precipitationRate: rate)
     }
 
-    @MainActor private func formatter() -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter
+    /// Five-minute steps from now holding the given millimetres each.
+    @MainActor private func make(_ millimetres: [Double]) -> RainOutlook? {
+        let minutes = millimetres.enumerated().flatMap { step, amount in
+            (0..<5).map { minute(at: step * 5 + $0, rate: amount * 12) }
+        }
+        return RainOutlook(minutes: minutes, now: now)
     }
 
-    @MainActor private func string(offset minutes: Int) -> String {
-        formatter().string(from: now.addingTimeInterval(TimeInterval(minutes * 60)))
-    }
-
-    @MainActor private func make(offsets: [Int], millimetres: [Double?]) -> RainOutlook? {
-        RainOutlook(
-            times: offsets.map { string(offset: $0) },
-            precipitation: millimetres,
-            parser: formatter(),
-            now: now
-        )
+    /// Hours on the hour, starting `first` hours from the one in progress.
+    /// `now` is twenty minutes past the hour.
+    @MainActor private func hours(from first: Int, rain: [Double], chance: [Int]) -> RainAhead? {
+        let hours = rain.indices.map { index in
+            WeatherSnapshot.Hour(
+                date: now.addingTimeInterval(TimeInterval((-20 + 60 * (first + index)) * 60)),
+                temperature: 15,
+                precipitationChance: chance[index],
+                precipitation: rain[index]
+            )
+        }
+        return RainAhead(hours: hours, now: now)
     }
 }
