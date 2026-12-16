@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# The job only reads the code. Left unset, the token's rights are whatever
+# the repository's default is, which can include writing to it.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -17,7 +22,11 @@ jobs:
     timeout-minutes: 35
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Nothing after checkout talks to the repository, so the token
+          # need not stay behind in the runner's git config.
+          persist-credentials: false
 
       - name: Show toolchain
         run: |
@@ -98,7 +107,7 @@ jobs:
 
       - name: Upload results on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-results
           path: |

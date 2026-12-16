@@ -180,7 +180,7 @@ struct WeatherTimelineProvider: AppIntentTimelineProvider {
         } catch {
             // Nothing to surface: the cached reading is already on screen and
             // `isStale` says how much to trust it.
-            Log.widget.error("Widget fetch failed for \(city.name, privacy: .public): \(error.localizedDescription)")
+            Log.widget.error("Widget fetch failed for \(city.name, privacy: .private(mask: .hash)): \(error.localizedDescription)")
             return cached
         }
     }

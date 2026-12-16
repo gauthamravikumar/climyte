@@ -148,6 +148,20 @@ nonisolated final class WeatherViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedCityKey, viewModel.entries[1].id)
     }
 
+    /// Where the reader is gets saved, and sent to the weather service, only
+    /// to about a kilometre: the accuracy the app asks CoreLocation for, and
+    /// all a forecast needs. The full fix pinned down their street.
+    @MainActor func testTheLocatedCityIsKeptToAboutAKilometre() async throws {
+        let precise = CLLocation(latitude: 52.516_274_9, longitude: 13.377_704_3)
+        let viewModel = makeViewModel(locatedAt: berlinPlace, coordinate: precise)
+
+        await viewModel.loadWeatherOnLaunch()
+
+        let located = try XCTUnwrap(viewModel.entries.first(where: \.isCurrentLocation)).city
+        XCTAssertEqual(located.latitude, 52.52)
+        XCTAssertEqual(located.longitude, 13.38)
+    }
+
     /// Travelling replaces the located entry rather than collecting one per
     /// trip.
     @MainActor func testMovingReplacesThePreviousLocatedCity() async throws {
