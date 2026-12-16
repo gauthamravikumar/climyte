@@ -111,10 +111,7 @@ class WeatherViewModel {
 
     private let locationManager: LocationManager
 
-    static let defaultCity = City(
-        id: UUID(), name: "Sydney", country: "Australia", countryCode: "AU",
-        latitude: -33.8688, longitude: 151.2093
-    )
+    static let defaultCity = SavedCities.standIn
 
     /// `service` defaults to the shared instance. It is resolved inside the
     /// initialiser rather than as a default argument, because default arguments
@@ -148,7 +145,7 @@ class WeatherViewModel {
         self.listWasReadable = loaded != nil
         self.isShowingStandInCity = loaded?.isEmpty == true
 
-        let cities = (loaded ?? []).isEmpty ? [Self.defaultCity] : (loaded ?? [])
+        let cities = SavedCities.orStandIn(loaded ?? [])
 
         self.entries = cities.map { CityEntry(city: $0) }
         self.selectedCityKey = entries.first?.id ?? ""

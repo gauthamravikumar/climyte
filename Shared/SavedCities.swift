@@ -201,6 +201,22 @@ nonisolated enum SavedCities {
         var seen = Set<String>()
         return cities.filter { seen.insert($0.key).inserted }
     }
+
+    /// The city a new install shows before anything is known about the
+    /// reader. It is shown but never saved, so that their own location can
+    /// replace it rather than sit beside it.
+    nonisolated static let standIn = City(
+        id: UUID(), name: "Sydney", country: "Australia", countryCode: "AU",
+        latitude: -33.8688, longitude: 151.2093
+    )
+
+    /// The cities on screen: the saved list, or the stand-in while nothing is
+    /// saved. The app and the widget both go through this, because the widget
+    /// reading only the saved list gave a new install an empty widget and a
+    /// picker that read "City" with nothing to choose.
+    nonisolated static func orStandIn(_ saved: [City]) -> [City] {
+        saved.isEmpty ? [standIn] : saved
+    }
 }
 
 /// Which city a widget shows, given the name its configuration stored.

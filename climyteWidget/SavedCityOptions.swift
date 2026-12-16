@@ -18,8 +18,10 @@ import Foundation
 /// The value is the city's name, which is also what the configuration sheet
 /// shows, so there is nothing to resolve for display.
 nonisolated struct SavedCityOptions: DynamicOptionsProvider {
+    /// What the app is showing, stand-in included, so a widget placed on a
+    /// new install has a city before the reader has saved one.
     static func savedCities() -> [City] {
-        SavedCities.load(from: AppGroup.defaults, sources: .appGroup)
+        SavedCities.orStandIn(SavedCities.load(from: AppGroup.defaults, sources: .appGroup))
     }
 
     func results() async throws -> [String] {
