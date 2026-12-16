@@ -514,7 +514,7 @@ class WeatherViewModel {
             reloader.reload()
         } catch {
             guard fetchTokens[cityKey] == token, let i = index(of: cityKey) else { return }
-            Log.weather.error("Fetch failed for \(city.name, privacy: .public): \(error.localizedDescription)")
+            Log.weather.error("Fetch failed for \(city.name, privacy: .private(mask: .hash)): \(error.localizedDescription)")
             entries[i].errorMessage = Self.userMessage(for: error, city: city)
             entries[i].isLoading = false
         }
@@ -532,13 +532,18 @@ class WeatherViewModel {
             return nil
         }
 
+        // Two decimal places is about a kilometre: the accuracy CoreLocation
+        // is asked for, and plenty for a forecast. The full fix was saved
+        // with the city list and sent to the weather service, which put the
+        // reader's street in both.
+        let toAKilometre = { (degrees: CLLocationDegrees) in (degrees * 100).rounded() / 100 }
         return City(
             id: UUID(),
             name: geo.city,
             country: geo.country,
             countryCode: geo.countryCode,
-            latitude: location.coordinate.latitude,
-            longitude: location.coordinate.longitude
+            latitude: toAKilometre(location.coordinate.latitude),
+            longitude: toAKilometre(location.coordinate.longitude)
         )
     }
 
