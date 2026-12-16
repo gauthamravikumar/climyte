@@ -24,14 +24,34 @@ struct CityPageView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// What the system keeps clear above the page: the status bar on a phone
+    /// held upright, next to nothing on an open iPhone Duo or a phone on its
+    /// side, where the status bar moves out of the way.
+    @State private var topInset: CGFloat = 0
+
+    /// The page's distance from the screen's edges. More on a wide screen,
+    /// where a phone's margin left the page crowding the corners.
+    private var margin: CGFloat { sizeClass == .regular ? 40 : 24 }
+
+    /// The page started where the status bar ends, which is right at the
+    /// screen's edge once the status bar has moved aside. This keeps it a
+    /// margin away from that edge too.
+    private var topRoom: CGFloat { max(0, margin - topInset) }
+
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 16) {
                 content
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, margin)
+            .padding(.top, topRoom)
             .padding(.bottom, 24)
             .coordinateSpace(.named(Self.space))
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, inset in
+            topInset = inset
         }
         .scrollPosition($position)
         .onScrollGeometryChange(for: Bool.self) { geometry in
@@ -141,8 +161,8 @@ struct CityPageView: View {
         .buttonStyle(.plain)
         .glassBackground(in: Capsule())
         .environment(\.colorScheme, theme.colorScheme)
-        .padding(.horizontal, 24)
-        .padding(.top, 4)
+        .padding(.horizontal, margin)
+        .padding(.top, 4 + topRoom)
         .accessibilityLabel(Text("\(entry.city.name), \(temperature)"))
         .accessibilityHint(Text("Scrolls to the top"))
     }

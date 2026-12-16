@@ -26,6 +26,11 @@ struct ContentView: View {
     /// How far up from the screen's bottom edge the bar reaches.
     @State private var barClearance: CGFloat = 0
 
+    /// The home indicator's share of the bottom edge, or the keyboard's.
+    @State private var bottomInset: CGFloat = 0
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     /// Scales with the type ramp, like every other icon in the app.
     @ScaledMetric(relativeTo: .body) private var searchIcon: CGFloat = 17
 
@@ -64,7 +69,7 @@ struct ContentView: View {
 
             if isSearching {
                 searchOverlay
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, sizeClass == .regular ? 40 : 24)
                     .padding(.top, 16)
                     .frame(maxHeight: .infinity, alignment: .top)
             } else {
@@ -81,6 +86,9 @@ struct ContentView: View {
         // it, and it rides up with the keyboard.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
+            bottomInset = $0
         }
         // A tick as the page turns, by swipe or by tapping a name.
         .sensoryFeedback(.selection, trigger: viewModel.selectedCityKey)
@@ -181,8 +189,12 @@ struct ContentView: View {
             }
         }
         .glassGroup()
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        // A step in from the page's margin, which is wider on a wide screen.
+        .padding(.horizontal, sizeClass == .regular ? 32 : 16)
+        // Sitting on top of the home indicator's space left a wide gap under
+        // the bar; it now reaches down into that space, to 24 points from
+        // the bottom edge. Not while searching, when it rides the keyboard.
+        .padding(.bottom, isSearching ? 8 : min(8, 24 - bottomInset))
         // Glass takes its light or dark from the environment, and the page's
         // theme follows the city's sun rather than the device's appearance.
         // Left alone, a night-time city on a phone in light mode got a pale
