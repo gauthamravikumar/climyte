@@ -217,6 +217,15 @@ nonisolated enum SavedCities {
     nonisolated static func orStandIn(_ saved: [City]) -> [City] {
         saved.isEmpty ? [standIn] : saved
     }
+
+    /// The city a newly placed widget stores: the first saved city, never the
+    /// stand-in. iOS works this out once, around install, before anything is
+    /// saved, and keeps it; storing the stand-in then left every widget added
+    /// later reading "Sydney — No longer saved". Storing nothing instead lets
+    /// the widget follow the first city on screen, stand-in included.
+    nonisolated static func widgetDefault(_ saved: [City]) -> String? {
+        saved.first?.name
+    }
 }
 
 /// Which city a widget shows, given the name its configuration stored.

@@ -28,11 +28,11 @@ nonisolated struct SavedCityOptions: DynamicOptionsProvider {
         Self.savedCities().map(\.name)
     }
 
-    /// A newly placed widget stores the first saved city as its choice.
-    /// Without a default it stored nothing, and the picker showed its own
-    /// label, "City", beside a widget that was showing a real city.
+    /// A newly placed widget stores the first saved city as its choice, or
+    /// nothing on a new install. Storing nothing costs the picker its value
+    /// ("City") until the reader picks one, but the widget still shows a city.
     func defaultResult() async -> String? {
-        Self.savedCities().first?.name
+        SavedCities.widgetDefault(SavedCities.load(from: AppGroup.defaults, sources: .appGroup))
     }
 }
 

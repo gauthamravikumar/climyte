@@ -376,6 +376,19 @@ nonisolated final class WidgetCityTests: XCTestCase {
         XCTAssertEqual(SavedCities.orStandIn(saved), saved)
     }
 
+    // iOS works out a widget's default city once, around install, while the
+    // list is still empty. Storing the stand-in then left every widget added
+    // later reading "Sydney — No longer saved".
+
+    @MainActor func testANewInstallStoresNoDefaultCity() {
+        XCTAssertNil(SavedCities.widgetDefault([]))
+    }
+
+    @MainActor func testTheDefaultIsTheFirstSavedCity() {
+        let saved = [city("Madurai", 9.9), city("Seattle", 47.6)]
+        XCTAssertEqual(SavedCities.widgetDefault(saved), "Madurai")
+    }
+
     @MainActor func testAWidgetPlacedBeforeAnythingIsSavedShowsTheStandIn() {
         XCTAssertEqual(WidgetCity.resolve(name: nil, saved: SavedCities.orStandIn([])),
                        .city(SavedCities.standIn))
