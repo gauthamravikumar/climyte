@@ -311,6 +311,21 @@ nonisolated final class WeatherModelTests: XCTestCase {
         XCTAssertFalse(weather.coversToday)
     }
 
+    /// A day has at most 86,400 seconds of daylight. Anything else is a
+    /// broken response, and the daylight row should say nothing rather than
+    /// report a change of a trillion minutes.
+    @MainActor func testImpossibleDaylightIsDropped() {
+        let longer = CityWeather(city: sydney, response: TestResponse.make(daylightToday: 1e20, daylightYesterday: 0))
+        let negative = CityWeather(city: sydney, response: TestResponse.make(daylightToday: -1, daylightYesterday: 50_233))
+        let badYesterday = CityWeather(city: sydney, response: TestResponse.make(daylightToday: 49_993, daylightYesterday: 1e300))
+
+        XCTAssertNil(longer.daylightSeconds)
+        XCTAssertNil(longer.daylightChangeSeconds)
+        XCTAssertNil(negative.daylightSeconds)
+        XCTAssertEqual(badYesterday.daylightSeconds, 49_993)
+        XCTAssertNil(badYesterday.daylightChangeSeconds, "No change against an impossible yesterday")
+    }
+
     @MainActor func testAForecastThatIncludesTodayCoversIt() {
         let weather = CityWeather(city: sydney, response: TestResponse.make())
         XCTAssertTrue(weather.coversToday)
