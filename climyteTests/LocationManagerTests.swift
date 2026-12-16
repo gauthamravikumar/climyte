@@ -209,11 +209,16 @@ nonisolated final class LocationManagerTests: XCTestCase {
     /// scope ends, so a child stuck on a continuation nobody resumes would
     /// hang here too — the precise failure this exists to report. Verified by
     /// deleting a `resume` in the source: with a group the suite hung until
-    /// killed; this returns a failure in two seconds. The stuck task is
+    /// killed; this returns a failure in ten seconds. The stuck task is
     /// abandoned, which leaks it for the rest of the run and is the right
     /// trade in a test.
+    ///
+    /// Ten, not two: every request here is answered synchronously, so a pass
+    /// takes milliseconds, but a busy CI machine running the suite for the
+    /// third time once stalled past two seconds and failed a request that
+    /// had been answered.
     @MainActor private func withTimeout<T>(
-        _ seconds: Double = 2,
+        _ seconds: Double = 10,
         _ work: @escaping @MainActor () async -> T
     ) async throws -> T {
         let box = ResultBox<T>()
