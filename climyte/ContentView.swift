@@ -152,26 +152,62 @@ struct ContentView: View {
     }
 
     private var pager: some View {
-        TabView(selection: $viewModel.selectedCityKey) {
-            ForEach(viewModel.entries) { entry in
-                CityPageView(
-                    entry: entry,
-                    theme: theme,
-                    onRefresh: { await viewModel.refresh(cityKey: entry.id) }
-                )
-                // The pager below is taken past the bar, so a page never
-                // learns the bar is there, and its last row stopped under the
-                // glass where it could not be scrolled into view. The room is
-                // added to the end of the page's content instead.
-                .contentMargins(.bottom, barClearance, for: .scrollContent)
-                .tag(entry.id)
+        // A paging scroll view rather than a paging TabView, because only a
+        // scroll view says where it came to rest. The TabView took the
+        // selection as given, so a page turn cut short (a scroll straight
+        // after tapping a city, while the screen was still laying out after
+        // the iPhone Duo unfolded) left the bar on one city over another's
+        // page. Here the selection is whatever page is on screen.
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(viewModel.entries) { entry in
+                    CityPageView(
+                        entry: entry,
+                        theme: theme,
+                        onRefresh: { await viewModel.refresh(cityKey: entry.id) }
+                    )
+                    // The pager below is taken past the bar, so a page never
+                    // learns the bar is there, and its last row stopped under
+                    // the glass where it could not be scrolled into view. The
+                    // room is added to the end of the page's content instead.
+                    .contentMargins(.bottom, barClearance, for: .scrollContent)
+                    .containerRelativeFrame(.horizontal)
+                }
             }
+            .scrollTargetLayout()
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        // A paging TabView stops at the safe area, which left the page cut
-        // off along the top of the bar. Taken to the screen's own edge, each
-        // page's scroll view runs on beneath the glass.
+        .scrollTargetBehavior(.paging)
+        .scrollIndicators(.hidden)
+        .scrollPosition(id: visiblePage, anchor: .center)
+        // A scroll view draws on into the safe area, so the next city
+        // showed through beside the folded iPhone Duo's camera strip. Cut
+        // off at the sides only: top and bottom still run under the bars.
+        .mask { Rectangle().ignoresSafeArea(.container, edges: .vertical) }
+        // A touch on the page stops a page turn the bar started, and the
+        // pager then settles back on the page it left without reporting it
+        // (it is not a swipe). So wherever it comes to rest, that page is
+        // the selection.
+        .onScrollPhaseChange { old, new, context in
+            guard old != .idle, new == .idle else { return }
+            let geometry = context.geometry
+            let pageWidth = geometry.containerSize.width
+            guard pageWidth > 0 else { return }
+            let page = Int((geometry.contentOffset.x / pageWidth).rounded())
+            guard viewModel.entries.indices.contains(page) else { return }
+            viewModel.selectedCityKey = viewModel.entries[page].id
+        }
+        // Taken to the screen's own edge, each page's scroll view runs on
+        // beneath the glass rather than stopping along the top of the bar.
         .ignoresSafeArea(.container, edges: .bottom)
+    }
+
+    /// The pager reports the page it shows, and is told which page to show,
+    /// through the one selection the bar reads too.
+    private var visiblePage: Binding<String?> {
+        Binding(
+            get: { viewModel.selectedCityKey },
+            set: { if let key = $0 { viewModel.selectedCityKey = key } }
+        )
     }
 
     // MARK: - Bottom bar

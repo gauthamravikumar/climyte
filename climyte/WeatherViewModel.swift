@@ -493,7 +493,7 @@ class WeatherViewModel {
     /// asked for it. `.refreshable` runs its closure in a task tied to the
     /// refresh control, and the first thing a fetch does is set `isLoading`,
     /// which republishes `entries`, rebuilds the `ForEach` inside the
-    /// `TabView` and tears that task down — cancelling the very request it
+    /// pager and tears that task down — cancelling the very request it
     /// was awaiting. An unstructured task does not inherit that cancellation.
     ///
     /// Deliberately does not de-duplicate concurrent refreshes of one city:
