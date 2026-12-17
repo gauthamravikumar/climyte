@@ -37,7 +37,18 @@ struct SearchBarView: View {
         // button elsewhere on screen — so it has to take focus itself. Without
         // this, tapping the magnifier gave you a field you then had to tap
         // again before you could type into it.
-        .onAppear { isFocused = true }
+        // Not straight away: the first focus of a launch builds the keyboard,
+        // which holds the screen still while it happens. Focused as search
+        // appeared, that froze the opening halfway for a second or two. So
+        // search opens first and the keyboard follows. If search is closed
+        // in the meantime, the task is cancelled and nothing takes focus.
+        // ponytail: waits out the default animation by time; take a
+        // completion from the opener if that animation changes.
+        .task {
+            guard (try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 500))) != nil
+            else { return }
+            isFocused = true
+        }
         .onChange(of: isFocused) { _, focused in
             withAnimation(reduceMotion ? nil : .default) { isSearching = focused }
         }
