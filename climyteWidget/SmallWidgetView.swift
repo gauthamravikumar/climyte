@@ -136,7 +136,9 @@ struct SmallWidgetView: View {
     private func summary(_ weather: CityWeather) -> String {
         let condition = weather.conditionDescription(at: entry.date)
         guard let low = weather.minTemp, let high = weather.maxTemp else { return condition }
-        return "\(condition) · \(entry.units.temperatureValue(low)) · \(entry.units.temperatureValue(high))"
+        // Two lines of its own choosing: run together they break in the middle
+        // of the range, leaving "High 31" alone on the second.
+        return "\(condition)\n\(entry.units.temperatureRange(low: low, high: high))"
     }
 
     private func rainLine(_ weather: CityWeather) -> String? {

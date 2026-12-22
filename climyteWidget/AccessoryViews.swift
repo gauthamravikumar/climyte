@@ -61,7 +61,7 @@ struct AccessoryRectangularView: View {
                     Text(entry.units.temperature(weather.temperature))
                         .font(.accessoryValue)
                     if let low = weather.minTemp, let high = weather.maxTemp {
-                        Text("\(entry.units.temperatureValue(low)) · \(entry.units.temperatureValue(high))")
+                        Text(entry.units.temperatureRange(low: low, high: high))
                             .font(.accessoryLabel)
                     }
                 }
