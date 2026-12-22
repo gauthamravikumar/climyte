@@ -131,6 +131,13 @@ nonisolated struct UnitSystem: Equatable {
         "\(temperatureValue(celsius))°"
     }
 
+    /// The day's low and high, named: as two bare numbers they left a new
+    /// reader to work out what they were.
+    func temperatureRange(low: Double, high: Double) -> String {
+        String(localized: "Low \(temperatureValue(low)) · High \(temperatureValue(high))",
+               comment: "The day's lowest and highest temperature")
+    }
+
     func windSpeed(_ kilometresPerHour: Double) -> String {
         switch speedUnit {
         case .kilometresPerHour:

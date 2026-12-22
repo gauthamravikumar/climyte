@@ -145,10 +145,9 @@ struct CurrentConditionsView: View {
                     $0.frame(in: .named(CityPageView.space)).maxY
                 } action: { onReadingBottom($0) }
 
-            // The day's range, set as a span rather than two labelled values.
             // Only the reading itself carries a degree sign; these inherit it.
             if let low = weather.minTemp, let high = weather.maxTemp {
-                Text("\(units.temperatureValue(low))  ·  \(units.temperatureValue(high))")
+                Text(units.temperatureRange(low: low, high: high))
                     .font(.temperatureRange)
                     .foregroundStyle(theme.secondaryText)
             }

@@ -24,6 +24,11 @@ nonisolated final class FormattingTests: XCTestCase {
         XCTAssertEqual(UnitSystem.imperial.temperature(22.5), "73°")
     }
 
+    @MainActor func testTheRangeNamesItsLowAndHighInTheCitysUnits() {
+        XCTAssertEqual(UnitSystem.metric.temperatureRange(low: 22, high: 32), "Low 22 · High 32")
+        XCTAssertEqual(UnitSystem.imperial.temperatureRange(low: 0, high: 10), "Low 32 · High 50")
+    }
+
     @MainActor func testWindSpeedConvertsAndLabelsItsUnit() {
         XCTAssertEqual(UnitSystem.metric.windSpeed(12), "12 km/h")
         XCTAssertEqual(UnitSystem.imperial.windSpeed(100), "62 mph")

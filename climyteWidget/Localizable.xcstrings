@@ -186,17 +186,6 @@
         }
       }
     },
-    "%lld · %lld" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld · %2$lld"
-          }
-        }
-      }
-    },
     "%lld min of light left" : {
 
     },
@@ -437,6 +426,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Low"
+          }
+        }
+      }
+    },
+    "Low %lld · High %lld" : {
+      "comment" : "The day's lowest and highest temperature",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low %1$lld · High %2$lld"
           }
         }
       }

@@ -62,7 +62,7 @@ struct DaylightWidgetView: View {
                                 .font(.widgetHeadline)
                                 .foregroundStyle(primary)
                             if let low = weather.minTemp, let high = weather.maxTemp {
-                                Text("\(entry.units.temperatureValue(low)) · \(entry.units.temperatureValue(high))")
+                                Text(entry.units.temperatureRange(low: low, high: high))
                                     .font(.widgetDetail)
                                     .foregroundStyle(secondary)
                             }
@@ -92,12 +92,6 @@ struct DaylightWidgetView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
         .widgetURL(entry.city.flatMap(CityLink.url))
-    }
-
-    private func summary(_ weather: CityWeather) -> String {
-        let condition = weather.conditionDescription(at: entry.date)
-        guard let low = weather.minTemp, let high = weather.maxTemp else { return condition }
-        return "\(condition) · \(entry.units.temperatureValue(low)) · \(entry.units.temperatureValue(high))"
     }
 
     /// The bar and the two sun times beneath it, each under its own end of
